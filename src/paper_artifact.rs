@@ -12,6 +12,16 @@ use crate::repeat_map::records::{Records as RepeatMapRecords, SeedSummary};
 pub struct PaperArtifactBundle {
     pub results: KeySuiteResults,
     pub claim_matrix: ClaimMatrix,
+    pub provenance: ArtifactProvenance,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ArtifactProvenance {
+    pub schema_id: &'static str,
+    pub generator: &'static str,
+    pub git_commit: Option<String>,
+    pub git_dirty: Option<bool>,
+    pub archive_sha256: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -74,10 +84,23 @@ pub fn build_paper_artifact_bundle(
     experiments: &ExperimentRecords,
     repeat_map: &RepeatMapRecords,
 ) -> PaperArtifactBundle {
+    build_paper_artifact_bundle_with_provenance(
+        experiments,
+        repeat_map,
+        ArtifactProvenance::unknown(),
+    )
+}
+
+pub fn build_paper_artifact_bundle_with_provenance(
+    experiments: &ExperimentRecords,
+    repeat_map: &RepeatMapRecords,
+    provenance: ArtifactProvenance,
+) -> PaperArtifactBundle {
     let suites = build_key_suite_results(experiments, repeat_map);
     PaperArtifactBundle {
         results: KeySuiteResults::new(suites),
         claim_matrix: ClaimMatrix::from_claims(CLAIM_SPECS),
+        provenance,
     }
 }
 
@@ -103,6 +126,7 @@ fn artifact_files(
     Ok(vec![
         ArtifactFile::json("KEY_SUITE_RESULTS.json", &bundle.results)?,
         ArtifactFile::json("CLAIM_MATRIX.json", &bundle.claim_matrix)?,
+        ArtifactFile::json("PROVENANCE.json", &bundle.provenance)?,
         ArtifactFile::text(
             "KEY_SUITE_REPORT.md",
             render_key_suite_report(&bundle.results),
@@ -165,6 +189,22 @@ impl KeySuiteResults {
             passed_count,
             suites,
         }
+    }
+}
+
+impl ArtifactProvenance {
+    pub fn new(git_commit: Option<String>, git_dirty: Option<bool>) -> Self {
+        Self {
+            schema_id: "paper_artifact_provenance/v0.1",
+            generator: "paper_key_suite",
+            git_commit,
+            git_dirty,
+            archive_sha256: None,
+        }
+    }
+
+    pub fn unknown() -> Self {
+        Self::new(None, None)
     }
 }
 

@@ -41,10 +41,11 @@ fn paper_artifact_writer_emits_report_claims_results_and_manifest() {
 
     let written = write_paper_artifact_bundle(&out_dir, &bundle).unwrap();
 
-    assert_eq!(written.manifest.files.len(), 3);
+    assert_eq!(written.manifest.files.len(), 4);
     for file_name in [
         "KEY_SUITE_RESULTS.json",
         "CLAIM_MATRIX.json",
+        "PROVENANCE.json",
         "KEY_SUITE_REPORT.md",
         "MANIFEST_SHA256.json",
     ] {

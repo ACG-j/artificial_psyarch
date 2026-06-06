@@ -1,11 +1,12 @@
 use std::env;
 use std::path::PathBuf;
+use std::process::Command;
 
 use artificial_psyarch::experiments::local_runner::{
     ExperimentRunConfig, run_all_experiment_records,
 };
 use artificial_psyarch::paper_artifact::{
-    build_paper_artifact_bundle, write_paper_artifact_bundle,
+    ArtifactProvenance, build_paper_artifact_bundle_with_provenance, write_paper_artifact_bundle,
 };
 use artificial_psyarch::repeat_map::local_runner::{LocalRunConfig, run_local_records};
 
@@ -35,7 +36,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         train_repeats: config.repeatmap_train_repeats,
         ..LocalRunConfig::default()
     });
-    let bundle = build_paper_artifact_bundle(&experiments, &repeat_map);
+    let bundle =
+        build_paper_artifact_bundle_with_provenance(&experiments, &repeat_map, git_provenance());
     let written = write_paper_artifact_bundle(&config.out_dir, &bundle)?;
 
     println!(
@@ -44,6 +46,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         written.manifest.files.len()
     );
     Ok(())
+}
+
+fn git_provenance() -> ArtifactProvenance {
+    ArtifactProvenance::new(git_commit(), git_dirty())
+}
+
+fn git_commit() -> Option<String> {
+    command_stdout(["rev-parse", "HEAD"]).ok()
+}
+
+fn git_dirty() -> Option<bool> {
+    command_stdout(["status", "--porcelain"])
+        .ok()
+        .map(|stdout| !stdout.is_empty())
+}
+
+fn command_stdout<const N: usize>(args: [&str; N]) -> Result<String, Box<dyn std::error::Error>> {
+    let output = Command::new("git").args(args).output()?;
+    if !output.status.success() {
+        return Err("git command failed".into());
+    }
+    Ok(String::from_utf8(output.stdout)?.trim().to_owned())
 }
 
 fn parse_args() -> Result<CliConfig, Box<dyn std::error::Error>> {
