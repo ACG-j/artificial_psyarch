@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use crate::ap::{AuditTrace, Feedback, TeacherMode};
+use crate::ap_core::{CoreLearner, CorePhaseResult, CoreWorld, run_core_phase, train_core_repeats};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum ComboAction {
@@ -60,6 +61,15 @@ impl FeatureComboWorld {
 
     pub fn commit_action(&self, state: &ComboState, action: ComboAction) -> Feedback {
         self.examiner.score(state, action)
+    }
+}
+
+impl CoreWorld for FeatureComboWorld {
+    type Stimulus = ComboState;
+    type Response = ComboAction;
+
+    fn commit_response(&self, stimulus: &Self::Stimulus, response: Self::Response) -> Feedback {
+        self.commit_action(stimulus, response)
     }
 }
 
@@ -175,29 +185,36 @@ impl FeatureComboLearner {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct ComboPhaseResult {
-    pub correct: usize,
-    pub total: usize,
-    pub accuracy: f32,
-    pub traces: Vec<AuditTrace>,
+impl CoreLearner<FeatureComboWorld> for FeatureComboLearner {
+    fn select_response(
+        &self,
+        _world: &FeatureComboWorld,
+        stimulus: &ComboState,
+        mode: TeacherMode,
+    ) -> ComboAction {
+        self.select_action_for_mode(stimulus, mode)
+    }
+
+    fn receive_feedback(
+        &mut self,
+        _world: &FeatureComboWorld,
+        stimulus: &ComboState,
+        response: ComboAction,
+        feedback: Feedback,
+        mode: TeacherMode,
+    ) -> AuditTrace {
+        self.receive_feedback(stimulus, response, feedback, mode)
+    }
 }
+
+pub type ComboPhaseResult = CorePhaseResult;
 
 pub fn train_feature_combo(
     world: &FeatureComboWorld,
     learner: &mut FeatureComboLearner,
     repeats: usize,
 ) -> Vec<ComboPhaseResult> {
-    (0..repeats)
-        .map(|_| {
-            run_combo_phase(
-                world.train_states(),
-                world,
-                learner,
-                TeacherMode::FeedbackOnly,
-            )
-        })
-        .collect()
+    train_core_repeats(world.train_states(), world, learner, repeats)
 }
 
 pub fn run_combo_phase(
@@ -206,24 +223,7 @@ pub fn run_combo_phase(
     learner: &mut FeatureComboLearner,
     mode: TeacherMode,
 ) -> ComboPhaseResult {
-    let mut correct = 0;
-    let mut traces = Vec::with_capacity(states.len());
-
-    for state in states {
-        let action = learner.select_action_for_mode(state, mode);
-        let feedback = world.commit_action(state, action);
-        if feedback == Feedback::Reward {
-            correct += 1;
-        }
-        traces.push(learner.receive_feedback(state, action, feedback, mode));
-    }
-
-    ComboPhaseResult {
-        correct,
-        total: states.len(),
-        accuracy: correct as f32 / states.len() as f32,
-        traces,
-    }
+    run_core_phase(states, world, learner, mode)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

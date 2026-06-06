@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use crate::ap::{AuditTrace, Feedback, TeacherMode};
+use crate::ap_core::{CoreLearner, CorePhaseResult, CoreWorld, run_core_phase, train_core_repeats};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum MathOp {
@@ -85,6 +86,15 @@ impl NoSolverMathWorld {
 
     pub fn commit_answer(&self, question: &MathQuestion, answer: MathAnswer) -> Feedback {
         self.examiner.score(question, answer)
+    }
+}
+
+impl CoreWorld for NoSolverMathWorld {
+    type Stimulus = MathQuestion;
+    type Response = MathAnswer;
+
+    fn commit_response(&self, stimulus: &Self::Stimulus, response: Self::Response) -> Feedback {
+        self.commit_answer(stimulus, response)
     }
 }
 
@@ -230,29 +240,36 @@ impl NoSolverMathLearner {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct NoSolverMathPhaseResult {
-    pub correct: usize,
-    pub total: usize,
-    pub accuracy: f32,
-    pub traces: Vec<AuditTrace>,
+impl CoreLearner<NoSolverMathWorld> for NoSolverMathLearner {
+    fn select_response(
+        &self,
+        _world: &NoSolverMathWorld,
+        stimulus: &MathQuestion,
+        mode: TeacherMode,
+    ) -> MathAnswer {
+        self.select_answer_for_mode(stimulus, mode)
+    }
+
+    fn receive_feedback(
+        &mut self,
+        _world: &NoSolverMathWorld,
+        stimulus: &MathQuestion,
+        response: MathAnswer,
+        feedback: Feedback,
+        mode: TeacherMode,
+    ) -> AuditTrace {
+        self.receive_feedback(stimulus, response, feedback, mode)
+    }
 }
+
+pub type NoSolverMathPhaseResult = CorePhaseResult;
 
 pub fn train_no_solver_math(
     world: &NoSolverMathWorld,
     learner: &mut NoSolverMathLearner,
     repeats: usize,
 ) -> Vec<NoSolverMathPhaseResult> {
-    (0..repeats)
-        .map(|_| {
-            run_no_solver_math_phase(
-                world.train_questions(),
-                world,
-                learner,
-                TeacherMode::FeedbackOnly,
-            )
-        })
-        .collect()
+    train_core_repeats(world.train_questions(), world, learner, repeats)
 }
 
 pub fn run_no_solver_math_phase(
@@ -261,24 +278,7 @@ pub fn run_no_solver_math_phase(
     learner: &mut NoSolverMathLearner,
     mode: TeacherMode,
 ) -> NoSolverMathPhaseResult {
-    let mut correct = 0;
-    let mut traces = Vec::with_capacity(questions.len());
-
-    for question in questions {
-        let answer = learner.select_answer_for_mode(question, mode);
-        let feedback = world.commit_answer(question, answer);
-        if feedback == Feedback::Reward {
-            correct += 1;
-        }
-        traces.push(learner.receive_feedback(question, answer, feedback, mode));
-    }
-
-    NoSolverMathPhaseResult {
-        correct,
-        total: questions.len(),
-        accuracy: correct as f32 / questions.len() as f32,
-        traces,
-    }
+    run_core_phase(questions, world, learner, mode)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

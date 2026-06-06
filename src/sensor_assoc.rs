@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use crate::ap::{AuditTrace, Feedback, TeacherMode};
+use crate::ap_core::{CoreLearner, CorePhaseResult, CoreWorld, run_core_phase, train_core_repeats};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum SensorLabel {
@@ -58,6 +59,15 @@ impl SensorAssocWorld {
 
     pub fn commit_label(&self, sample: &SensorSample, label: SensorLabel) -> Feedback {
         self.examiner.score(sample, label)
+    }
+}
+
+impl CoreWorld for SensorAssocWorld {
+    type Stimulus = SensorSample;
+    type Response = SensorLabel;
+
+    fn commit_response(&self, stimulus: &Self::Stimulus, response: Self::Response) -> Feedback {
+        self.commit_label(stimulus, response)
     }
 }
 
@@ -174,29 +184,36 @@ impl SensorAssocLearner {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct SensorAssocPhaseResult {
-    pub correct: usize,
-    pub total: usize,
-    pub accuracy: f32,
-    pub traces: Vec<AuditTrace>,
+impl CoreLearner<SensorAssocWorld> for SensorAssocLearner {
+    fn select_response(
+        &self,
+        _world: &SensorAssocWorld,
+        stimulus: &SensorSample,
+        mode: TeacherMode,
+    ) -> SensorLabel {
+        self.select_label_for_mode(stimulus, mode)
+    }
+
+    fn receive_feedback(
+        &mut self,
+        _world: &SensorAssocWorld,
+        stimulus: &SensorSample,
+        response: SensorLabel,
+        feedback: Feedback,
+        mode: TeacherMode,
+    ) -> AuditTrace {
+        self.receive_feedback(stimulus, response, feedback, mode)
+    }
 }
+
+pub type SensorAssocPhaseResult = CorePhaseResult;
 
 pub fn train_sensor_assoc(
     world: &SensorAssocWorld,
     learner: &mut SensorAssocLearner,
     repeats: usize,
 ) -> Vec<SensorAssocPhaseResult> {
-    (0..repeats)
-        .map(|_| {
-            run_sensor_assoc_phase(
-                world.train_samples(),
-                world,
-                learner,
-                TeacherMode::FeedbackOnly,
-            )
-        })
-        .collect()
+    train_core_repeats(world.train_samples(), world, learner, repeats)
 }
 
 pub fn run_sensor_assoc_phase(
@@ -205,24 +222,7 @@ pub fn run_sensor_assoc_phase(
     learner: &mut SensorAssocLearner,
     mode: TeacherMode,
 ) -> SensorAssocPhaseResult {
-    let mut correct = 0;
-    let mut traces = Vec::with_capacity(samples.len());
-
-    for sample in samples {
-        let label = learner.select_label_for_mode(sample, mode);
-        let feedback = world.commit_label(sample, label);
-        if feedback == Feedback::Reward {
-            correct += 1;
-        }
-        traces.push(learner.receive_feedback(sample, label, feedback, mode));
-    }
-
-    SensorAssocPhaseResult {
-        correct,
-        total: samples.len(),
-        accuracy: correct as f32 / samples.len() as f32,
-        traces,
-    }
+    run_core_phase(samples, world, learner, mode)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

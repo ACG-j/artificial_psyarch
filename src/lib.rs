@@ -6,6 +6,7 @@
 //! skill reload.
 
 pub mod ap;
+pub mod ap_core;
 pub mod count_loop;
 pub mod feature_combo;
 pub mod math_slice;

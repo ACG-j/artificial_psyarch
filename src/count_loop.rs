@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use crate::ap::{AuditTrace, Feedback, TeacherMode};
+use crate::ap_core::{CoreLearner, CorePhaseResult, CoreWorld, run_core_phase, train_core_repeats};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum CountAction {
@@ -57,6 +58,15 @@ impl CountLoopWorld {
 
     pub fn commit_action(&self, state: &CountState, action: CountAction) -> Feedback {
         self.examiner.score(state, action)
+    }
+}
+
+impl CoreWorld for CountLoopWorld {
+    type Stimulus = CountState;
+    type Response = CountAction;
+
+    fn commit_response(&self, stimulus: &Self::Stimulus, response: Self::Response) -> Feedback {
+        self.commit_action(stimulus, response)
     }
 }
 
@@ -170,29 +180,36 @@ impl CountLoopLearner {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct CountPhaseResult {
-    pub correct: usize,
-    pub total: usize,
-    pub accuracy: f32,
-    pub traces: Vec<AuditTrace>,
+impl CoreLearner<CountLoopWorld> for CountLoopLearner {
+    fn select_response(
+        &self,
+        _world: &CountLoopWorld,
+        stimulus: &CountState,
+        mode: TeacherMode,
+    ) -> CountAction {
+        self.select_action_for_mode(stimulus, mode)
+    }
+
+    fn receive_feedback(
+        &mut self,
+        _world: &CountLoopWorld,
+        stimulus: &CountState,
+        response: CountAction,
+        feedback: Feedback,
+        mode: TeacherMode,
+    ) -> AuditTrace {
+        self.receive_feedback(stimulus, response, feedback, mode)
+    }
 }
+
+pub type CountPhaseResult = CorePhaseResult;
 
 pub fn train_count_loop(
     world: &CountLoopWorld,
     learner: &mut CountLoopLearner,
     repeats: usize,
 ) -> Vec<CountPhaseResult> {
-    (0..repeats)
-        .map(|_| {
-            run_count_phase(
-                world.train_states(),
-                world,
-                learner,
-                TeacherMode::FeedbackOnly,
-            )
-        })
-        .collect()
+    train_core_repeats(world.train_states(), world, learner, repeats)
 }
 
 pub fn run_count_phase(
@@ -201,24 +218,7 @@ pub fn run_count_phase(
     learner: &mut CountLoopLearner,
     mode: TeacherMode,
 ) -> CountPhaseResult {
-    let mut correct = 0;
-    let mut traces = Vec::with_capacity(states.len());
-
-    for state in states {
-        let action = learner.select_action_for_mode(state, mode);
-        let feedback = world.commit_action(state, action);
-        if feedback == Feedback::Reward {
-            correct += 1;
-        }
-        traces.push(learner.receive_feedback(state, action, feedback, mode));
-    }
-
-    CountPhaseResult {
-        correct,
-        total: states.len(),
-        accuracy: correct as f32 / states.len() as f32,
-        traces,
-    }
+    run_core_phase(states, world, learner, mode)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
