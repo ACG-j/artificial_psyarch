@@ -15,5 +15,6 @@ pub use core::runner as ap_core;
 pub use core::skill_registry;
 pub use experiments::count_loop;
 pub use experiments::feature_combo;
+pub use experiments::math_fullchain;
 pub use experiments::math_slice;
 pub use experiments::sensor_assoc;

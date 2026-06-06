@@ -7,10 +7,28 @@ fn local_experiment_records_cover_all_core_experiments() {
     let records = run_all_experiment_records(ExperimentRunConfig { train_repeats: 8 });
 
     assert_eq!(records.schema_id, "experiments_local/v0.1");
-    assert_eq!(records.experiments.len(), 4);
+    let ids: Vec<_> = records
+        .experiments
+        .iter()
+        .map(|run| run.experiment_id)
+        .collect();
+    assert_eq!(
+        ids,
+        vec![
+            "count_loop",
+            "feature_combo",
+            "sensor_assoc",
+            "math_slice_add_sub",
+            "math_slice_mul_div",
+            "math_slice_vertical_add_sub",
+            "math_slice_vertical_multiply",
+            "math_slice_vertical_division",
+            "math_fullchain",
+        ]
+    );
     assert!(records.validation_errors.is_empty());
     assert!(records.summary.all_holdouts_passed);
-    assert_eq!(records.summary.experiment_count, 4);
+    assert_eq!(records.summary.experiment_count, ids.len());
     assert!(records.summary.event_count > 0);
 }
 

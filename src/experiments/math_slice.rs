@@ -7,36 +7,98 @@ use crate::core::runner::{
     CoreLearner, CorePhaseResult, CoreWorld, run_core_phase, train_core_repeats,
 };
 
+const MAX_MATH_ANSWER: u16 = 24;
+
+#[repr(usize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum NoSolverMathSuite {
+    AddSub = 0,
+    MulDiv = 1,
+    VerticalAddSub = 2,
+    VerticalMultiply = 3,
+    VerticalDivision = 4,
+}
+
+impl NoSolverMathSuite {
+    pub const ALL: [Self; 5] = [
+        Self::AddSub,
+        Self::MulDiv,
+        Self::VerticalAddSub,
+        Self::VerticalMultiply,
+        Self::VerticalDivision,
+    ];
+
+    pub fn experiment_id(self) -> &'static str {
+        SUITE_METADATA[self as usize].experiment_id
+    }
+
+    pub fn display_name(self) -> &'static str {
+        SUITE_METADATA[self as usize].display_name
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct SuiteMetadata {
+    experiment_id: &'static str,
+    display_name: &'static str,
+    questions: fn() -> (Vec<MathQuestion>, Vec<MathQuestion>),
+}
+
+const SUITE_METADATA: [SuiteMetadata; 5] = [
+    SuiteMetadata {
+        experiment_id: "math_slice_add_sub",
+        display_name: "NoSolver-0 ten-within add/sub",
+        questions: add_sub_questions,
+    },
+    SuiteMetadata {
+        experiment_id: "math_slice_mul_div",
+        display_name: "NoSolver-1 small mul/div",
+        questions: mul_div_questions,
+    },
+    SuiteMetadata {
+        experiment_id: "math_slice_vertical_add_sub",
+        display_name: "NoSolver-2 vertical add/sub slice",
+        questions: vertical_add_sub_questions,
+    },
+    SuiteMetadata {
+        experiment_id: "math_slice_vertical_multiply",
+        display_name: "NoSolver-3 vertical multiply slice",
+        questions: vertical_multiply_questions,
+    },
+    SuiteMetadata {
+        experiment_id: "math_slice_vertical_division",
+        display_name: "NoSolver-4 one-digit vertical division slice",
+        questions: vertical_division_questions,
+    },
+];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum MathOp {
     Add,
     Sub,
+    Mul,
+    Div,
+    VerticalAdd,
+    VerticalSub,
+    VerticalMul,
+    VerticalDiv,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct MathAnswer(pub u8);
-
-pub const MATH_ANSWERS: [MathAnswer; 7] = [
-    MathAnswer(0),
-    MathAnswer(1),
-    MathAnswer(2),
-    MathAnswer(3),
-    MathAnswer(4),
-    MathAnswer(5),
-    MathAnswer(6),
-];
+pub struct MathAnswer(pub u16);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MathQuestion {
     pub id: String,
-    pub left: u8,
+    pub left: u16,
     pub op: MathOp,
-    pub right: u8,
-    pub result: u8,
+    pub right: u16,
+    pub result: u16,
 }
 
 #[derive(Debug, Clone)]
 pub struct NoSolverMathWorld {
+    suite: NoSolverMathSuite,
     train_questions: Vec<MathQuestion>,
     holdout_questions: Vec<MathQuestion>,
     examiner: NoSolverMathExaminer,
@@ -44,38 +106,36 @@ pub struct NoSolverMathWorld {
 
 impl NoSolverMathWorld {
     pub fn canonical() -> Self {
+        Self::for_suite(NoSolverMathSuite::AddSub)
+    }
+
+    pub fn canonical_suites() -> Vec<Self> {
+        NoSolverMathSuite::ALL
+            .into_iter()
+            .map(Self::for_suite)
+            .collect()
+    }
+
+    pub fn for_suite(suite: NoSolverMathSuite) -> Self {
+        let (train_questions, holdout_questions) = canonical_questions(suite);
         Self {
-            train_questions: vec![
-                MathQuestion::new("T00", 0, MathOp::Add, 1, 1),
-                MathQuestion::new("T01", 1, MathOp::Add, 1, 2),
-                MathQuestion::new("T02", 2, MathOp::Add, 1, 3),
-                MathQuestion::new("T03", 3, MathOp::Add, 1, 4),
-                MathQuestion::new("T04", 4, MathOp::Add, 1, 5),
-                MathQuestion::new("T05", 5, MathOp::Add, 1, 6),
-                MathQuestion::new("T06", 0, MathOp::Add, 2, 2),
-                MathQuestion::new("T07", 1, MathOp::Add, 2, 3),
-                MathQuestion::new("T08", 2, MathOp::Add, 2, 4),
-                MathQuestion::new("T09", 1, MathOp::Add, 0, 1),
-                MathQuestion::new("T10", 1, MathOp::Sub, 1, 0),
-                MathQuestion::new("T11", 2, MathOp::Sub, 1, 1),
-                MathQuestion::new("T12", 3, MathOp::Sub, 1, 2),
-                MathQuestion::new("T13", 4, MathOp::Sub, 1, 3),
-                MathQuestion::new("T14", 5, MathOp::Sub, 1, 4),
-                MathQuestion::new("T15", 2, MathOp::Sub, 2, 0),
-                MathQuestion::new("T16", 3, MathOp::Sub, 2, 1),
-                MathQuestion::new("T17", 4, MathOp::Sub, 2, 2),
-                MathQuestion::new("T18", 1, MathOp::Sub, 0, 1),
-            ],
-            holdout_questions: vec![
-                MathQuestion::new("H00", 3, MathOp::Add, 2, 5),
-                MathQuestion::new("H01", 4, MathOp::Add, 2, 6),
-                MathQuestion::new("H02", 5, MathOp::Sub, 2, 3),
-                MathQuestion::new("H03", 6, MathOp::Sub, 2, 4),
-                MathQuestion::new("H04", 4, MathOp::Add, 0, 4),
-                MathQuestion::new("H05", 4, MathOp::Sub, 0, 4),
-            ],
+            suite,
+            train_questions,
+            holdout_questions,
             examiner: NoSolverMathExaminer,
         }
+    }
+
+    pub fn suite(&self) -> NoSolverMathSuite {
+        self.suite
+    }
+
+    pub fn experiment_id(&self) -> &'static str {
+        self.suite.experiment_id()
+    }
+
+    pub fn display_name(&self) -> &'static str {
+        self.suite.display_name()
     }
 
     pub fn train_questions(&self) -> &[MathQuestion] {
@@ -101,7 +161,7 @@ impl CoreWorld for NoSolverMathWorld {
 }
 
 impl MathQuestion {
-    fn new(id: impl Into<String>, left: u8, op: MathOp, right: u8, result: u8) -> Self {
+    fn new(id: impl Into<String>, left: u16, op: MathOp, right: u16, result: u16) -> Self {
         Self {
             id: id.into(),
             left,
@@ -127,9 +187,9 @@ impl NoSolverMathExaminer {
 
 #[derive(Debug, Default, Clone)]
 pub struct NoSolverMathLearner {
-    slices: HashMap<OperationSlice, MathSlice>,
-    successors: HashMap<u8, u8>,
-    predecessors: HashMap<u8, u8>,
+    processes: HashMap<OperationSlice, MathProcess>,
+    successors: HashMap<u16, u16>,
+    predecessors: HashMap<u16, u16>,
     question_answer_attempts: HashMap<QuestionAnswer, usize>,
     memory_rows: usize,
 }
@@ -140,11 +200,15 @@ impl NoSolverMathLearner {
     }
 
     pub fn select_answer_for_mode(&self, question: &MathQuestion, mode: TeacherMode) -> MathAnswer {
+        let learned_answer = self.best_scored_answer(question);
+        if self.score_answer(question, learned_answer) > 0 {
+            return learned_answer;
+        }
         if mode.exploration_enabled() {
             self.first_untried_answer(question)
-                .unwrap_or_else(|| self.best_scored_answer(question))
+                .unwrap_or(learned_answer)
         } else {
-            self.best_scored_answer(question)
+            learned_answer
         }
     }
 
@@ -169,15 +233,22 @@ impl NoSolverMathLearner {
     }
 
     pub fn score_answer(&self, question: &MathQuestion, answer: MathAnswer) -> i32 {
-        match self.apply_learned_slice(question) {
+        match self.apply_learned_process(question) {
             Some(predicted) if predicted == answer.0 => 1,
             Some(_) => -1,
             None => 0,
         }
     }
 
-    pub fn learned_slice(&self, op: MathOp, right: u8) -> Option<MathSlice> {
-        self.slices.get(&OperationSlice::new(op, right)).copied()
+    pub fn learned_slice(&self, op: MathOp, right: u16) -> Option<MathSlice> {
+        match self.processes.get(&OperationSlice::new(op, right)) {
+            Some(MathProcess::Offset(slice)) => Some(*slice),
+            _ => None,
+        }
+    }
+
+    pub fn learned_process(&self, op: MathOp, right: u16) -> Option<MathProcess> {
+        self.processes.get(&OperationSlice::new(op, right)).copied()
     }
 
     pub fn memory_rows(&self) -> usize {
@@ -185,9 +256,8 @@ impl NoSolverMathLearner {
     }
 
     fn best_scored_answer(&self, question: &MathQuestion) -> MathAnswer {
-        MATH_ANSWERS
-            .into_iter()
-            .fold((MATH_ANSWERS[0], i32::MIN), |(best, best_score), answer| {
+        candidate_answers()
+            .fold((MathAnswer(0), i32::MIN), |(best, best_score), answer| {
                 let score = self.score_answer(question, answer);
                 if score > best_score {
                     (answer, score)
@@ -199,7 +269,7 @@ impl NoSolverMathLearner {
     }
 
     fn first_untried_answer(&self, question: &MathQuestion) -> Option<MathAnswer> {
-        MATH_ANSWERS.into_iter().find(|answer| {
+        candidate_answers().find(|answer| {
             !self
                 .question_answer_attempts
                 .contains_key(&QuestionAnswer::new(question, *answer))
@@ -207,33 +277,82 @@ impl NoSolverMathLearner {
     }
 
     fn learn_rewarded_answer(&mut self, question: &MathQuestion, answer: MathAnswer) {
-        let slice = MathSlice::from_observed_pair(question.left, answer.0);
-        self.slices
-            .insert(OperationSlice::new(question.op, question.right), slice);
-        if question.left.abs_diff(answer.0) == 1 {
-            self.remember_adjacent_pair(question.left, answer.0);
+        self.remember_counting_span(0, question.left);
+        self.remember_counting_span(question.left, answer.0);
+        self.remember_counting_span(0, question.right);
+        self.remember_counting_span(0, answer.0);
+        self.processes.insert(
+            OperationSlice::new(question.op, question.right),
+            MathProcess::from_rewarded_pair(question),
+        );
+    }
+
+    fn remember_counting_span(&mut self, left: u16, right: u16) {
+        let lower = left.min(right);
+        let higher = left.max(right);
+        for value in lower..higher {
+            self.successors.insert(value, value + 1);
+            self.predecessors.insert(value + 1, value);
         }
     }
 
-    fn remember_adjacent_pair(&mut self, left: u8, right: u8) {
-        let lower = left.min(right);
-        let higher = left.max(right);
-        self.successors.insert(lower, higher);
-        self.predecessors.insert(higher, lower);
+    fn apply_learned_process(&self, question: &MathQuestion) -> Option<u16> {
+        let process = self.learned_process(question.op, question.right)?;
+        match process {
+            MathProcess::Offset(slice) => self.apply_offset(question.left, slice),
+            MathProcess::Scale { factor } => self.multiply_by_repeated_add(question.left, factor),
+            MathProcess::Divide { divisor } => {
+                self.divide_by_repeated_subtract(question.left, divisor)
+            }
+        }
     }
 
-    fn apply_learned_slice(&self, question: &MathQuestion) -> Option<u8> {
-        let slice = self.learned_slice(question.op, question.right)?;
-        let mut cursor = question.left;
-
+    fn apply_offset(&self, left: u16, slice: MathSlice) -> Option<u16> {
+        let mut cursor = left;
         for _ in 0..slice.steps {
             cursor = self.step_once(cursor, slice.direction)?;
         }
-
         Some(cursor)
     }
 
-    fn step_once(&self, cursor: u8, direction: MathDirection) -> Option<u8> {
+    fn multiply_by_repeated_add(&self, left: u16, factor: u16) -> Option<u16> {
+        let mut total = 0;
+        for _ in 0..factor {
+            total = self.advance_forward(total, left)?;
+        }
+        Some(total)
+    }
+
+    fn divide_by_repeated_subtract(&self, left: u16, divisor: u16) -> Option<u16> {
+        if divisor == 0 {
+            return None;
+        }
+        let mut remainder = left;
+        let mut groups = 0;
+        while remainder >= divisor {
+            remainder = self.advance_backward(remainder, divisor)?;
+            groups = self.step_once(groups, MathDirection::Forward)?;
+        }
+        (remainder == 0).then_some(groups)
+    }
+
+    fn advance_forward(&self, start: u16, steps: u16) -> Option<u16> {
+        let mut cursor = start;
+        for _ in 0..steps {
+            cursor = self.step_once(cursor, MathDirection::Forward)?;
+        }
+        Some(cursor)
+    }
+
+    fn advance_backward(&self, start: u16, steps: u16) -> Option<u16> {
+        let mut cursor = start;
+        for _ in 0..steps {
+            cursor = self.step_once(cursor, MathDirection::Backward)?;
+        }
+        Some(cursor)
+    }
+
+    fn step_once(&self, cursor: u16, direction: MathDirection) -> Option<u16> {
         match direction {
             MathDirection::Forward => self.successors.get(&cursor).copied(),
             MathDirection::Backward => self.predecessors.get(&cursor).copied(),
@@ -297,11 +416,11 @@ pub enum MathDirection {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MathSlice {
     pub direction: MathDirection,
-    pub steps: u8,
+    pub steps: u16,
 }
 
 impl MathSlice {
-    fn from_observed_pair(left: u8, result: u8) -> Self {
+    fn from_observed_pair(left: u16, result: u16) -> Self {
         let direction = match result.cmp(&left) {
             std::cmp::Ordering::Greater => MathDirection::Forward,
             std::cmp::Ordering::Less => MathDirection::Backward,
@@ -314,14 +433,37 @@ impl MathSlice {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MathProcess {
+    Offset(MathSlice),
+    Scale { factor: u16 },
+    Divide { divisor: u16 },
+}
+
+impl MathProcess {
+    fn from_rewarded_pair(question: &MathQuestion) -> Self {
+        match question.op {
+            MathOp::Add | MathOp::Sub | MathOp::VerticalAdd | MathOp::VerticalSub => Self::Offset(
+                MathSlice::from_observed_pair(question.left, question.result),
+            ),
+            MathOp::Mul | MathOp::VerticalMul => Self::Scale {
+                factor: question.right,
+            },
+            MathOp::Div | MathOp::VerticalDiv => Self::Divide {
+                divisor: question.right,
+            },
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct OperationSlice {
     op: MathOp,
-    right: u8,
+    right: u16,
 }
 
 impl OperationSlice {
-    fn new(op: MathOp, right: u8) -> Self {
+    fn new(op: MathOp, right: u16) -> Self {
         Self { op, right }
     }
 }
@@ -339,4 +481,139 @@ impl QuestionAnswer {
             answer,
         }
     }
+}
+
+fn candidate_answers() -> impl Iterator<Item = MathAnswer> {
+    (0..=MAX_MATH_ANSWER).map(MathAnswer)
+}
+
+fn canonical_questions(suite: NoSolverMathSuite) -> (Vec<MathQuestion>, Vec<MathQuestion>) {
+    (SUITE_METADATA[suite as usize].questions)()
+}
+
+fn add_sub_questions() -> (Vec<MathQuestion>, Vec<MathQuestion>) {
+    (
+        vec![
+            MathQuestion::new("AS-T00", 0, MathOp::Add, 1, 1),
+            MathQuestion::new("AS-T01", 1, MathOp::Add, 1, 2),
+            MathQuestion::new("AS-T02", 2, MathOp::Add, 1, 3),
+            MathQuestion::new("AS-T03", 3, MathOp::Add, 1, 4),
+            MathQuestion::new("AS-T04", 4, MathOp::Add, 1, 5),
+            MathQuestion::new("AS-T05", 5, MathOp::Add, 1, 6),
+            MathQuestion::new("AS-T06", 6, MathOp::Add, 1, 7),
+            MathQuestion::new("AS-T07", 0, MathOp::Add, 0, 0),
+            MathQuestion::new("AS-T08", 0, MathOp::Sub, 0, 0),
+            MathQuestion::new("AS-T09", 0, MathOp::Add, 2, 2),
+            MathQuestion::new("AS-T10", 1, MathOp::Add, 2, 3),
+            MathQuestion::new("AS-T11", 2, MathOp::Add, 2, 4),
+            MathQuestion::new("AS-T12", 1, MathOp::Sub, 1, 0),
+            MathQuestion::new("AS-T13", 2, MathOp::Sub, 1, 1),
+            MathQuestion::new("AS-T14", 3, MathOp::Sub, 1, 2),
+            MathQuestion::new("AS-T15", 4, MathOp::Sub, 1, 3),
+            MathQuestion::new("AS-T16", 5, MathOp::Sub, 1, 4),
+            MathQuestion::new("AS-T17", 2, MathOp::Sub, 2, 0),
+            MathQuestion::new("AS-T18", 3, MathOp::Sub, 2, 1),
+            MathQuestion::new("AS-T19", 4, MathOp::Sub, 2, 2),
+        ],
+        vec![
+            MathQuestion::new("AS-H00", 3, MathOp::Add, 2, 5),
+            MathQuestion::new("AS-H01", 4, MathOp::Add, 2, 6),
+            MathQuestion::new("AS-H02", 5, MathOp::Sub, 2, 3),
+            MathQuestion::new("AS-H03", 6, MathOp::Sub, 2, 4),
+            MathQuestion::new("AS-H04", 4, MathOp::Add, 0, 4),
+            MathQuestion::new("AS-H05", 4, MathOp::Sub, 0, 4),
+        ],
+    )
+}
+
+fn mul_div_questions() -> (Vec<MathQuestion>, Vec<MathQuestion>) {
+    (
+        vec![
+            MathQuestion::new("MD-T00", 0, MathOp::Add, 1, 1),
+            MathQuestion::new("MD-T01", 1, MathOp::Add, 1, 2),
+            MathQuestion::new("MD-T02", 2, MathOp::Add, 1, 3),
+            MathQuestion::new("MD-T03", 3, MathOp::Add, 1, 4),
+            MathQuestion::new("MD-T04", 4, MathOp::Add, 1, 5),
+            MathQuestion::new("MD-T05", 5, MathOp::Add, 1, 6),
+            MathQuestion::new("MD-T06", 6, MathOp::Add, 1, 7),
+            MathQuestion::new("MD-T07", 1, MathOp::Mul, 2, 2),
+            MathQuestion::new("MD-T08", 1, MathOp::Mul, 3, 3),
+            MathQuestion::new("MD-T09", 2, MathOp::Mul, 2, 4),
+            MathQuestion::new("MD-T10", 2, MathOp::Div, 2, 1),
+            MathQuestion::new("MD-T11", 3, MathOp::Div, 3, 1),
+            MathQuestion::new("MD-T12", 4, MathOp::Div, 2, 2),
+        ],
+        vec![
+            MathQuestion::new("MD-H00", 3, MathOp::Mul, 2, 6),
+            MathQuestion::new("MD-H01", 2, MathOp::Mul, 3, 6),
+            MathQuestion::new("MD-H02", 6, MathOp::Div, 2, 3),
+            MathQuestion::new("MD-H03", 6, MathOp::Div, 3, 2),
+        ],
+    )
+}
+
+fn vertical_add_sub_questions() -> (Vec<MathQuestion>, Vec<MathQuestion>) {
+    (
+        vec![
+            MathQuestion::new("VA-T00", 0, MathOp::Add, 1, 1),
+            MathQuestion::new("VA-T01", 1, MathOp::Add, 1, 2),
+            MathQuestion::new("VA-T02", 2, MathOp::Add, 1, 3),
+            MathQuestion::new("VA-T03", 3, MathOp::Add, 1, 4),
+            MathQuestion::new("VA-T04", 4, MathOp::Add, 1, 5),
+            MathQuestion::new("VA-T05", 5, MathOp::Add, 1, 6),
+            MathQuestion::new("VA-T06", 6, MathOp::Add, 1, 7),
+            MathQuestion::new("VA-T07", 0, MathOp::VerticalAdd, 4, 4),
+            MathQuestion::new("VA-T08", 1, MathOp::VerticalAdd, 4, 5),
+            MathQuestion::new("VA-T09", 4, MathOp::VerticalSub, 4, 0),
+            MathQuestion::new("VA-T10", 5, MathOp::VerticalSub, 4, 1),
+        ],
+        vec![
+            MathQuestion::new("VA-H00", 2, MathOp::VerticalAdd, 4, 6),
+            MathQuestion::new("VA-H01", 3, MathOp::VerticalAdd, 4, 7),
+            MathQuestion::new("VA-H02", 6, MathOp::VerticalSub, 4, 2),
+            MathQuestion::new("VA-H03", 7, MathOp::VerticalSub, 4, 3),
+        ],
+    )
+}
+
+fn vertical_multiply_questions() -> (Vec<MathQuestion>, Vec<MathQuestion>) {
+    (
+        vec![
+            MathQuestion::new("VM-T00", 0, MathOp::Add, 1, 1),
+            MathQuestion::new("VM-T01", 1, MathOp::Add, 1, 2),
+            MathQuestion::new("VM-T02", 2, MathOp::Add, 1, 3),
+            MathQuestion::new("VM-T03", 3, MathOp::Add, 1, 4),
+            MathQuestion::new("VM-T04", 4, MathOp::Add, 1, 5),
+            MathQuestion::new("VM-T05", 5, MathOp::Add, 1, 6),
+            MathQuestion::new("VM-T06", 6, MathOp::Add, 1, 7),
+            MathQuestion::new("VM-T07", 1, MathOp::VerticalMul, 2, 2),
+            MathQuestion::new("VM-T08", 2, MathOp::VerticalMul, 2, 4),
+            MathQuestion::new("VM-T09", 1, MathOp::VerticalMul, 3, 3),
+        ],
+        vec![
+            MathQuestion::new("VM-H00", 3, MathOp::VerticalMul, 2, 6),
+            MathQuestion::new("VM-H01", 2, MathOp::VerticalMul, 3, 6),
+        ],
+    )
+}
+
+fn vertical_division_questions() -> (Vec<MathQuestion>, Vec<MathQuestion>) {
+    (
+        vec![
+            MathQuestion::new("VD-T00", 0, MathOp::Add, 1, 1),
+            MathQuestion::new("VD-T01", 1, MathOp::Add, 1, 2),
+            MathQuestion::new("VD-T02", 2, MathOp::Add, 1, 3),
+            MathQuestion::new("VD-T03", 3, MathOp::Add, 1, 4),
+            MathQuestion::new("VD-T04", 4, MathOp::Add, 1, 5),
+            MathQuestion::new("VD-T05", 5, MathOp::Add, 1, 6),
+            MathQuestion::new("VD-T06", 6, MathOp::Add, 1, 7),
+            MathQuestion::new("VD-T07", 2, MathOp::VerticalDiv, 2, 1),
+            MathQuestion::new("VD-T08", 4, MathOp::VerticalDiv, 2, 2),
+            MathQuestion::new("VD-T09", 3, MathOp::VerticalDiv, 3, 1),
+        ],
+        vec![
+            MathQuestion::new("VD-H00", 6, MathOp::VerticalDiv, 2, 3),
+            MathQuestion::new("VD-H01", 6, MathOp::VerticalDiv, 3, 2),
+        ],
+    )
 }

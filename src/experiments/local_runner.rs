@@ -2,6 +2,7 @@ use crate::core::ap::{Feedback, TeacherMode};
 use crate::core::runner::{CoreLearner, CoreWorld};
 use crate::experiments::count_loop::{CountLoopLearner, CountLoopWorld};
 use crate::experiments::feature_combo::{FeatureComboLearner, FeatureComboWorld};
+use crate::experiments::math_fullchain::{MathFullChainLearner, MathFullChainWorld};
 use crate::experiments::math_slice::{NoSolverMathLearner, NoSolverMathWorld};
 use crate::experiments::records::{
     ExperimentEvent, ExperimentRecords, ExperimentRun, ExperimentSummary, PhaseRecord,
@@ -21,12 +22,13 @@ impl Default for ExperimentRunConfig {
 }
 
 pub fn run_all_experiment_records(config: ExperimentRunConfig) -> ExperimentRecords {
-    let experiments = vec![
+    let mut experiments = vec![
         run_count_loop_records(config),
         run_feature_combo_records(config),
         run_sensor_assoc_records(config),
-        run_no_solver_math_records(config),
     ];
+    experiments.extend(run_no_solver_math_records(config));
+    experiments.push(run_math_fullchain_records(config));
     let records = ExperimentRecords::new(experiments, Vec::new());
     let validation_errors = validate_experiment_records(&records);
     ExperimentRecords::new(records.experiments, validation_errors)
@@ -86,20 +88,42 @@ pub fn run_sensor_assoc_records(config: ExperimentRunConfig) -> ExperimentRun {
     )
 }
 
-pub fn run_no_solver_math_records(config: ExperimentRunConfig) -> ExperimentRun {
-    let world = NoSolverMathWorld::canonical();
-    let learner = NoSolverMathLearner::default();
+pub fn run_no_solver_math_records(config: ExperimentRunConfig) -> Vec<ExperimentRun> {
+    NoSolverMathWorld::canonical_suites()
+        .into_iter()
+        .map(|world| {
+            let learner = NoSolverMathLearner::default();
+            run_core_experiment(
+                ExperimentSpec::new(
+                    world.experiment_id(),
+                    world.display_name(),
+                    world.train_questions(),
+                    world.holdout_questions(),
+                ),
+                &world,
+                learner,
+                config.train_repeats,
+                |question| question.id.clone(),
+                |answer| answer.0.to_string(),
+            )
+        })
+        .collect()
+}
+
+pub fn run_math_fullchain_records(config: ExperimentRunConfig) -> ExperimentRun {
+    let world = MathFullChainWorld::canonical();
+    let learner = MathFullChainLearner::with_foundation_skills();
     run_core_experiment(
         ExperimentSpec::new(
-            "math_slice",
-            "No-solver math slice transfer",
-            world.train_questions(),
-            world.holdout_questions(),
+            "math_fullchain",
+            "Math-FullChain linear equation word problem",
+            world.train_problems(),
+            world.holdout_problems(),
         ),
         &world,
         learner,
         config.train_repeats,
-        |question| question.id.clone(),
+        |problem| problem.id.clone(),
         |answer| answer.0.to_string(),
     )
 }
