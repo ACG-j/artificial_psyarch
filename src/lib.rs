@@ -12,3 +12,4 @@ pub mod math_slice;
 pub mod prediction;
 pub mod repeat_map;
 pub mod sensor_assoc;
+pub mod skill_registry;

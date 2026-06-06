@@ -5,6 +5,7 @@ use crate::prediction::{
     ActionConsequence, ActionConsequenceEvaluator, CognitiveFeeling, CognitiveFeelingFactory,
     ExperienceFrame, PredictionConfig, PredictionPackage, SuccessorMemory,
 };
+use crate::skill_registry::{SkillBoundary, SkillEvidence, SkillManifest};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -263,6 +264,17 @@ pub struct SkillPackage {
     pub skill_id: String,
     pub memory_events: Vec<MemoryEvent<Action>>,
     pub successor_frames: Vec<ExperienceFrame>,
+}
+
+impl SkillPackage {
+    pub fn manifest(
+        &self,
+        domain: impl Into<String>,
+        evidence: SkillEvidence,
+        boundary: SkillBoundary,
+    ) -> SkillManifest {
+        SkillManifest::new(self.skill_id.clone(), domain, evidence, boundary)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
