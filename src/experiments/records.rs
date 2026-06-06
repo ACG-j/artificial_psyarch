@@ -104,11 +104,13 @@ pub fn validate_experiment_records(records: &ExperimentRecords) -> Vec<String> {
 
 fn validate_phase_order(run: &ExperimentRun, errors: &mut Vec<String>) {
     let phase_names: Vec<_> = run.phases.iter().map(|phase| phase.phase).collect();
-    let expected = ["pretest", "train", "holdout"];
-    if phase_names != expected {
+    if phase_names.first() != Some(&"pretest")
+        || !phase_names.contains(&"train")
+        || phase_names.last() != Some(&"holdout")
+    {
         errors.push(format!(
-            "experiment {} phases mismatch: expected {:?}, got {:?}",
-            run.experiment_id, expected, phase_names
+            "experiment {} phases mismatch: expected pretest first, train present, holdout last; got {:?}",
+            run.experiment_id, phase_names
         ));
     }
 }

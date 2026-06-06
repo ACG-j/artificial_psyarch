@@ -1,7 +1,11 @@
+pub mod canvas_geometry;
 pub mod count_loop;
+pub mod desktop_control;
 pub mod feature_combo;
 pub mod local_runner;
+pub mod long_run;
 pub mod math_fullchain;
 pub mod math_slice;
+pub mod multimodal_revision;
 pub mod records;
 pub mod sensor_assoc;

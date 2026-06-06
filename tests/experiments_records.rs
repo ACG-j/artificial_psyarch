@@ -24,12 +24,41 @@ fn local_experiment_records_cover_all_core_experiments() {
             "math_slice_vertical_multiply",
             "math_slice_vertical_division",
             "math_fullchain",
+            "long_run_stability",
+            "canvas_geometry",
+            "multimodal_revision",
+            "desktop_control_safety",
         ]
     );
     assert!(records.validation_errors.is_empty());
     assert!(records.summary.all_holdouts_passed);
     assert_eq!(records.summary.experiment_count, ids.len());
     assert!(records.summary.event_count > 0);
+}
+
+#[test]
+fn long_run_records_sleep_wake_rehab_before_final_holdout() {
+    let records = run_all_experiment_records(ExperimentRunConfig { train_repeats: 8 });
+    let long_run = records
+        .experiments
+        .iter()
+        .find(|run| run.experiment_id == "long_run_stability")
+        .unwrap();
+    let phase_names: Vec<_> = long_run.phases.iter().map(|phase| phase.phase).collect();
+
+    assert_eq!(
+        phase_names,
+        vec![
+            "pretest",
+            "train",
+            "sleep",
+            "wake_probe",
+            "rehab",
+            "holdout"
+        ]
+    );
+    assert_eq!(long_run.summary.holdout_accuracy, 1.0);
+    assert!(long_run.summary.memory_rows_final > 0);
 }
 
 #[test]
