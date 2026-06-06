@@ -3,15 +3,20 @@ pub mod io;
 pub mod model;
 pub mod protocol;
 pub mod runner;
+pub mod session;
 
 pub use agent::{LearnableAgent, LearnedSkillPackage};
-pub use io::{LearningIoError, read_learning_request, write_lesson_bundle};
+pub use io::{
+    LearningIoError, read_learning_request, read_skill_package, write_lesson_bundle,
+    write_skill_package,
+};
 pub use model::{
     ArtifactKind, ArtifactRef, FeedbackPolicy, LearningInput, LearningMaterial, LearningSource,
     Lesson, LessonAttempt, LessonTask, MaterialStimulus, SkillReport, SkillReportStatus,
 };
 pub use protocol::{
-    AgentLearningRequest, AgentLearningResponse, ConversationTurn, LlmBridge, MediaOutput,
-    PlannedLesson,
+    AgentLearningRequest, AgentLearningResponse, AgentMessage, ConversationTurn, HoldoutSpec,
+    HoldoutSplit, LearningIntent, LlmBridge, MediaOutput, PlannedLesson,
 };
 pub use runner::{LessonRunReport, LessonRunner};
+pub use session::{LearningSession, lesson_task_response, reserved_media_artifacts};

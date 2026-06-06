@@ -1,16 +1,37 @@
 use artificial_psyarch::learning::{
-    LessonRunner, LlmBridge, PlannedLesson, read_learning_request, write_lesson_bundle,
+    LearnableAgent, LessonRunner, LlmBridge, PlannedLesson, read_learning_request,
+    read_skill_package, write_lesson_bundle, write_skill_package,
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let args = LearnArgs::parse(std::env::args().skip(1).collect())?;
-    let request = read_learning_request(&args.input)?;
-    let response = PlannedLesson.plan_lesson(request);
-    let report = LessonRunner::new(args.domain).run(&response.lesson);
-    let bundle = LearnBundle { response, report };
-    write_lesson_bundle(&args.output, &bundle)?;
-    println!("wrote {}", args.output);
+    if print_help_if_requested() {
+        println!("{}", usage());
+        return Ok(());
+    }
+    let output = run_cli()?;
+    println!("wrote {output}");
     Ok(())
+}
+
+fn print_help_if_requested() -> bool {
+    std::env::args().skip(1).any(|arg| is_help_arg(&arg))
+}
+
+fn is_help_arg(arg: &str) -> bool {
+    arg == "--help" || arg == "-h"
+}
+
+fn run_cli() -> Result<String, Box<dyn std::error::Error>> {
+    let args = LearnArgs::parse(std::env::args().skip(1).collect())?;
+    run_with_args(args)
+}
+
+fn run_with_args(args: LearnArgs) -> Result<String, Box<dyn std::error::Error>> {
+    let mut agent = args.load_agent()?;
+    let request = read_learning_request(&args.input)?;
+    let bundle = args.run_request(&mut agent, request);
+    args.write_outputs(&agent, &bundle)?;
+    Ok(args.output)
 }
 
 #[derive(Debug)]
@@ -18,11 +39,63 @@ struct LearnArgs {
     input: String,
     output: String,
     domain: String,
+    agent_in: Option<String>,
+    agent_out: Option<String>,
+    mode: LearnMode,
 }
 
 impl LearnArgs {
     fn parse(args: Vec<String>) -> Result<Self, LearnArgError> {
         parse_flags(args)?.finish()
+    }
+
+    fn load_agent(&self) -> Result<LearnableAgent, artificial_psyarch::learning::LearningIoError> {
+        match &self.agent_in {
+            Some(path) => Ok(LearnableAgent::from_skill_package(read_skill_package(
+                path,
+            )?)),
+            None => Ok(LearnableAgent::new(self.domain.clone())),
+        }
+    }
+
+    fn run_lesson(
+        &self,
+        agent: &mut LearnableAgent,
+        lesson: &artificial_psyarch::learning::Lesson,
+    ) -> artificial_psyarch::learning::LessonRunReport {
+        self.mode.run(agent, lesson, &self.domain)
+    }
+
+    fn run_request(
+        &self,
+        agent: &mut LearnableAgent,
+        request: artificial_psyarch::learning::AgentLearningRequest,
+    ) -> LearnBundle {
+        let response = PlannedLesson.plan_lesson(request);
+        let report = self.run_lesson(agent, &response.lesson);
+        LearnBundle { response, report }
+    }
+
+    fn write_outputs(
+        &self,
+        agent: &LearnableAgent,
+        bundle: &LearnBundle,
+    ) -> Result<(), artificial_psyarch::learning::LearningIoError> {
+        self.save_agent(agent, &bundle.response.lesson.lesson_id)?;
+        write_lesson_bundle(&self.output, bundle)
+    }
+
+    fn save_agent(
+        &self,
+        agent: &LearnableAgent,
+        lesson_id: &str,
+    ) -> Result<(), artificial_psyarch::learning::LearningIoError> {
+        match &self.agent_out {
+            Some(path) => {
+                write_skill_package(path, &agent.export_skill_package("ap-learn", lesson_id))
+            }
+            None => Ok(()),
+        }
     }
 }
 
@@ -42,6 +115,9 @@ struct LearnArgBuilder {
     input: Option<String>,
     output: Option<String>,
     domain: Option<String>,
+    agent_in: Option<String>,
+    agent_out: Option<String>,
+    mode: Option<LearnMode>,
 }
 
 impl LearnArgBuilder {
@@ -52,7 +128,39 @@ impl LearnArgBuilder {
                 .output
                 .unwrap_or_else(|| "target/ap-learning-bundle.json".to_owned()),
             domain: self.domain.unwrap_or_else(|| "interactive".to_owned()),
+            agent_in: self.agent_in,
+            agent_out: self.agent_out,
+            mode: self.mode.unwrap_or_default(),
         })
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum LearnMode {
+    #[default]
+    Learn,
+    Probe,
+}
+
+impl LearnMode {
+    fn parse(value: String) -> Result<Self, LearnArgError> {
+        match value.as_str() {
+            "learn" => Ok(Self::Learn),
+            "probe" => Ok(Self::Probe),
+            _ => Err(LearnArgError::InvalidValue("--mode", value)),
+        }
+    }
+
+    fn run(
+        self,
+        agent: &mut LearnableAgent,
+        lesson: &artificial_psyarch::learning::Lesson,
+        domain: &str,
+    ) -> artificial_psyarch::learning::LessonRunReport {
+        match self {
+            Self::Learn => LessonRunner::new(domain).run_with_agent(agent, lesson),
+            Self::Probe => LessonRunner::new(domain).run_probe_with_agent(agent, lesson),
+        }
     }
 }
 
@@ -102,10 +210,31 @@ fn set_domain(builder: &mut LearnArgBuilder, value: Option<String>) -> Result<()
     Ok(())
 }
 
-const CLI_FLAGS: [(&str, FlagSetter); 3] = [
+fn set_agent_in(builder: &mut LearnArgBuilder, value: Option<String>) -> Result<(), LearnArgError> {
+    builder.agent_in = Some(required_value(value, "--agent-in")?);
+    Ok(())
+}
+
+fn set_agent_out(
+    builder: &mut LearnArgBuilder,
+    value: Option<String>,
+) -> Result<(), LearnArgError> {
+    builder.agent_out = Some(required_value(value, "--agent-out")?);
+    Ok(())
+}
+
+fn set_mode(builder: &mut LearnArgBuilder, value: Option<String>) -> Result<(), LearnArgError> {
+    builder.mode = Some(LearnMode::parse(required_value(value, "--mode")?)?);
+    Ok(())
+}
+
+const CLI_FLAGS: [(&str, FlagSetter); 6] = [
     ("--input", set_input),
     ("--output", set_output),
     ("--domain", set_domain),
+    ("--agent-in", set_agent_in),
+    ("--agent-out", set_agent_out),
+    ("--mode", set_mode),
 ];
 
 fn required_value(value: Option<String>, key: &'static str) -> Result<String, LearnArgError> {
@@ -117,24 +246,76 @@ enum LearnArgError {
     Help,
     Missing(&'static str),
     MissingValue(&'static str),
+    InvalidValue(&'static str, String),
     Unknown(String),
 }
 
 impl std::fmt::Display for LearnArgError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Help => write!(formatter, "{}", usage()),
-            Self::Missing(flag) => write!(formatter, "missing {flag}\n{}", usage()),
-            Self::MissingValue(flag) => write!(formatter, "missing value for {flag}\n{}", usage()),
-            Self::Unknown(flag) => write!(formatter, "unknown flag {flag}\n{}", usage()),
-        }
+        write!(formatter, "{}", self.message())
     }
 }
 
 impl std::error::Error for LearnArgError {}
 
 fn usage() -> &'static str {
-    "usage: ap_learn --input request.json [--output bundle.json] [--domain name]"
+    "usage: ap_learn --input request.json [--output bundle.json] [--domain name] [--agent-in skill.json] [--agent-out skill.json] [--mode learn|probe]"
+}
+
+impl LearnArgError {
+    fn message(&self) -> String {
+        match self.detail() {
+            Some(detail) => error_with_usage(detail),
+            None => usage().to_owned(),
+        }
+    }
+
+    fn detail(&self) -> Option<String> {
+        ERROR_DETAILS.iter().find_map(|formatter| formatter(self))
+    }
+}
+
+fn error_with_usage(message: String) -> String {
+    format!("{message}\n{}", usage())
+}
+
+type ErrorFormatter = fn(&LearnArgError) -> Option<String>;
+
+const ERROR_DETAILS: [ErrorFormatter; 4] = [
+    missing_error,
+    missing_value_error,
+    invalid_value_error,
+    unknown_error,
+];
+
+fn missing_error(error: &LearnArgError) -> Option<String> {
+    match error {
+        LearnArgError::Missing(flag) => Some(format!("missing {flag}")),
+        _ => None,
+    }
+}
+
+fn missing_value_error(error: &LearnArgError) -> Option<String> {
+    match error {
+        LearnArgError::MissingValue(flag) => Some(format!("missing value for {flag}")),
+        _ => None,
+    }
+}
+
+fn invalid_value_error(error: &LearnArgError) -> Option<String> {
+    match error {
+        LearnArgError::InvalidValue(flag, value) => {
+            Some(format!("invalid value {value} for {flag}"))
+        }
+        _ => None,
+    }
+}
+
+fn unknown_error(error: &LearnArgError) -> Option<String> {
+    match error {
+        LearnArgError::Unknown(flag) => Some(format!("unknown flag {flag}")),
+        _ => None,
+    }
 }
 
 #[derive(serde::Serialize)]

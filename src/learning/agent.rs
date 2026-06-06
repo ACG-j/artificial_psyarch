@@ -77,6 +77,22 @@ impl LearnableAgent {
         }
     }
 
+    pub fn from_skill_package(package: LearnedSkillPackage) -> Self {
+        let mut agent = Self::new(package.domain);
+        agent.actions = package.actions;
+        for event in package.memory_events {
+            agent.memory.write(event);
+        }
+        agent
+    }
+
+    pub fn merge_skill_package(&mut self, package: LearnedSkillPackage) {
+        let action_map = self.merge_actions(package.actions);
+        for event in package.memory_events {
+            self.merge_memory_event(event, &action_map, &package.domain);
+        }
+    }
+
     pub fn artifact_ref(&self, lesson_id: &str) -> ArtifactRef {
         ArtifactRef::new(
             format!("skill-package-{lesson_id}"),
@@ -127,6 +143,30 @@ impl LearnableAgent {
         self.actions.push(action.to_owned());
         self.actions.len() - 1
     }
+
+    fn merge_actions(&mut self, actions: Vec<String>) -> Vec<usize> {
+        actions
+            .iter()
+            .map(|action| self.intern_action(action))
+            .collect()
+    }
+
+    fn merge_memory_event(
+        &mut self,
+        event: MemoryEvent<usize>,
+        action_map: &[usize],
+        package_domain: &str,
+    ) {
+        let Some(action) = action_map.get(event.action).copied() else {
+            return;
+        };
+        self.memory.write(MemoryEvent {
+            context: merged_context(&event.context, package_domain, &self.domain),
+            state_id: event.state_id,
+            action,
+            feedback: event.feedback,
+        });
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -136,6 +176,14 @@ pub struct LearnedSkillPackage {
     pub domain: String,
     pub actions: Vec<String>,
     pub memory_events: Vec<MemoryEvent<usize>>,
+}
+
+fn merged_context(event_context: &str, package_domain: &str, agent_domain: &str) -> String {
+    if event_context == package_domain {
+        agent_domain.to_owned()
+    } else {
+        event_context.to_owned()
+    }
 }
 
 trait LessonLearningGate {

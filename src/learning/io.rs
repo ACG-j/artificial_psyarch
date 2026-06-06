@@ -3,8 +3,9 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use serde::Serialize;
+use serde::{Serialize, de::DeserializeOwned};
 
+use crate::learning::agent::LearnedSkillPackage;
 use crate::learning::protocol::AgentLearningRequest;
 
 #[derive(Debug)]
@@ -39,18 +40,43 @@ impl From<serde_json::Error> for LearningIoError {
 pub fn read_learning_request(
     path: impl AsRef<Path>,
 ) -> Result<AgentLearningRequest, LearningIoError> {
-    let text = fs::read_to_string(path)?;
-    Ok(serde_json::from_str(&text)?)
+    read_json(path)
 }
 
 pub fn write_lesson_bundle<T>(path: impl AsRef<Path>, bundle: &T) -> Result<(), LearningIoError>
 where
     T: Serialize,
 {
+    write_json(path, bundle)
+}
+
+pub fn read_skill_package(path: impl AsRef<Path>) -> Result<LearnedSkillPackage, LearningIoError> {
+    read_json(path)
+}
+
+pub fn write_skill_package(
+    path: impl AsRef<Path>,
+    package: &LearnedSkillPackage,
+) -> Result<(), LearningIoError> {
+    write_json(path, package)
+}
+
+fn read_json<T>(path: impl AsRef<Path>) -> Result<T, LearningIoError>
+where
+    T: DeserializeOwned,
+{
+    let text = fs::read_to_string(path)?;
+    Ok(serde_json::from_str(&text)?)
+}
+
+fn write_json<T>(path: impl AsRef<Path>, value: &T) -> Result<(), LearningIoError>
+where
+    T: Serialize,
+{
     if let Some(parent) = path.as_ref().parent() {
         fs::create_dir_all(parent)?;
     }
-    let text = serde_json::to_string_pretty(bundle)?;
+    let text = serde_json::to_string_pretty(value)?;
     fs::write(path, text)?;
     Ok(())
 }

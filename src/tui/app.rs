@@ -1,9 +1,9 @@
 use crate::ap::TeacherMode;
 use crate::experiments::local_runner::{ExperimentRunConfig, run_all_experiment_records};
 use crate::learning::{
-    AgentLearningRequest, ArtifactKind, ArtifactRef, FeedbackPolicy, LearnableAgent, LearningInput,
-    LearningMaterial, LearningSource, Lesson, LessonRunReport, LessonRunner, LlmBridge,
-    PlannedLesson, read_learning_request, write_lesson_bundle,
+    AgentLearningRequest, ArtifactRef, FeedbackPolicy, LearningInput, LearningMaterial,
+    LearningSession, LearningSource, Lesson, LessonRunReport, LlmBridge, PlannedLesson,
+    read_learning_request, reserved_media_artifacts, write_lesson_bundle,
 };
 use ratatui::termwiz::input::InputEvent;
 
@@ -11,6 +11,7 @@ use super::editor::TextInput;
 use super::input::{AppCommand, InputFilter};
 
 type CursorAction = fn(&mut TextInput, usize);
+type AppAction = fn(&mut AppState);
 
 const CURSOR_COMMANDS: [(AppCommand, CursorAction); 7] = [
     (AppCommand::Delete, delete_input),
@@ -20,6 +21,13 @@ const CURSOR_COMMANDS: [(AppCommand, CursorAction); 7] = [
     (AppCommand::MoveDown, move_input_down),
     (AppCommand::MoveHome, move_input_home),
     (AppCommand::MoveEnd, move_input_end),
+];
+
+const APP_ACTIONS: [(AppCommand, AppAction); 4] = [
+    (AppCommand::RunQueuedLessons, AppState::run_queued_lessons),
+    (AppCommand::ProbeAgent, AppState::probe_input),
+    (AppCommand::ExportLastReport, AppState::export_last_report),
+    (AppCommand::RunLocalRecords, AppState::run_local_records),
 ];
 
 #[derive(Debug, Clone)]
@@ -33,7 +41,7 @@ pub struct AppState {
     pub artifacts: Vec<ArtifactRef>,
     pub summary: String,
     pub input_filter: InputFilter,
-    pub learning_agent: LearnableAgent,
+    pub learning: LearningSession,
     pub should_quit: bool,
 }
 
@@ -44,19 +52,15 @@ impl AppState {
             input: TextInput::default(),
             chat: vec![
                 "AP TUI learning console".to_owned(),
-                "Enter: queue typed lesson | Ctrl-L: llm | Ctrl-O: import | Ctrl-X: run | Ctrl-E: export | Ctrl-R: records | Tab: focus | Ctrl-Q/C: quit".to_owned(),
+                "Enter: queue lesson | Ctrl-P: probe | Ctrl-L: llm | Ctrl-O: import | Ctrl-X: run | Ctrl-E: export | Ctrl-R: records | Tab: focus | Ctrl-Q/C: quit".to_owned(),
             ],
             queue: Vec::new(),
             reports: Vec::new(),
             trace: vec!["teacher-off phases are audited for no feedback and no memory writes".to_owned()],
-            artifacts: vec![
-                ArtifactRef::new("artifact-text-0", ArtifactKind::Text, "inline://chat"),
-                ArtifactRef::new("artifact-image-slot", ArtifactKind::Image, "pending://termwiz-image"),
-                ArtifactRef::new("artifact-audio-slot", ArtifactKind::Audio, "pending://audio-output"),
-            ],
+            artifacts: reserved_media_artifacts(),
             summary: "No experiment run yet".to_owned(),
             input_filter: InputFilter::default(),
-            learning_agent: LearnableAgent::new("interactive"),
+            learning: LearningSession::new("interactive"),
             should_quit: false,
         }
     }
@@ -103,13 +107,10 @@ impl AppState {
     }
 
     fn apply_action_command(&mut self, command: AppCommand) -> bool {
-        match command {
-            AppCommand::RunQueuedLessons => self.run_queued_lessons(),
-            AppCommand::ExportLastReport => self.export_last_report(),
-            AppCommand::RunLocalRecords => self.run_local_records(),
-            _ => return false,
-        }
-        true
+        app_action(command).is_some_and(|action| {
+            action(self);
+            true
+        })
     }
 
     fn apply_edit_command(&mut self, command: AppCommand, input_width: usize) {
@@ -187,25 +188,35 @@ impl AppState {
     }
 
     fn run_queued_lessons(&mut self) {
-        let runner = LessonRunner::new("interactive");
-        let reports: Vec<_> = self
-            .queue
-            .iter()
-            .map(|lesson| runner.run_with_agent(&mut self.learning_agent, lesson))
-            .collect();
+        let reports = self.learning.run_lessons(&self.queue);
         self.chat
             .push(format!("ran {} queued lesson(s)", reports.len()));
-        self.extend_report_artifacts(&reports);
-        self.trace.extend(reports.iter().map(report_summary));
-        self.reports.extend(reports);
+        self.sync_learning_outputs(&reports);
     }
 
-    fn extend_report_artifacts(&mut self, reports: &[LessonRunReport]) {
-        self.artifacts.extend(
-            reports
-                .iter()
-                .flat_map(|report| report.skill_report.artifacts.iter().cloned()),
-        );
+    fn probe_input(&mut self) {
+        self.input_filter.flush_pending_text(&mut self.input);
+        let question = self.input.text().trim().to_owned();
+        if question.is_empty() {
+            return;
+        }
+        let response = PlannedLesson.plan_lesson(AgentLearningRequest::probe_text(
+            format!("probe-{}", self.reports.len()),
+            question.clone(),
+        ));
+        let report = self.learning.probe_lesson(&response.lesson);
+        let answer = probe_answer(&report);
+        self.chat.push(format!("user: {question}"));
+        self.chat.push(format!("ap: {answer}"));
+        self.trace.push("teacher-off probe completed".to_owned());
+        self.input.clear();
+        self.sync_learning_outputs(std::slice::from_ref(&report));
+    }
+
+    fn sync_learning_outputs(&mut self, reports: &[LessonRunReport]) {
+        self.artifacts.extend(report_artifacts(reports));
+        self.trace.extend(reports.iter().map(report_summary));
+        self.reports.extend(reports.iter().cloned());
     }
 
     fn export_last_report(&mut self) {
@@ -240,6 +251,13 @@ impl AppState {
 
 fn cursor_action(command: AppCommand) -> Option<CursorAction> {
     CURSOR_COMMANDS
+        .iter()
+        .find(|(candidate, _)| *candidate == command)
+        .map(|(_, action)| *action)
+}
+
+fn app_action(command: AppCommand) -> Option<AppAction> {
+    APP_ACTIONS
         .iter()
         .find(|(candidate, _)| *candidate == command)
         .map(|(_, action)| *action)
@@ -287,6 +305,21 @@ fn report_summary(report: &LessonRunReport) -> String {
         report.skill_report.holdout_accuracy(),
         report.skill_report.status
     )
+}
+
+fn probe_answer(report: &LessonRunReport) -> String {
+    report
+        .holdout_attempts
+        .first()
+        .map(|attempt| attempt.response.clone())
+        .unwrap_or_else(|| "NoAnswer".to_owned())
+}
+
+fn report_artifacts(reports: &[LessonRunReport]) -> Vec<ArtifactRef> {
+    reports
+        .iter()
+        .flat_map(|report| report.skill_report.artifacts.iter().cloned())
+        .collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

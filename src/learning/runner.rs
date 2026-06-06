@@ -47,6 +47,24 @@ impl LessonRunner {
         }
     }
 
+    pub fn run_probe_with_agent(
+        &self,
+        agent: &mut LearnableAgent,
+        lesson: &Lesson,
+    ) -> LessonRunReport {
+        let memory_before_probe = agent.memory_rows();
+        let holdout_attempts = run_attempts(agent, lesson, TeacherMode::TeacherOff);
+        debug_assert_eq!(agent.memory_rows(), memory_before_probe);
+        let train_attempts = Vec::new();
+        let skill_report = self.skill_report(agent, lesson, &train_attempts, &holdout_attempts);
+        LessonRunReport {
+            lesson_id: lesson.lesson_id.clone(),
+            train_attempts,
+            holdout_attempts,
+            skill_report,
+        }
+    }
+
     fn skill_report(
         &self,
         agent: &LearnableAgent,

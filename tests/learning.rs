@@ -1,9 +1,10 @@
 use artificial_psyarch::ap::{Feedback, TeacherMode};
 use artificial_psyarch::learning::{
-    AgentLearningRequest, ArtifactKind, ArtifactRef, FeedbackPolicy, LearnableAgent, LearningInput,
-    LearningMaterial, LearningSource, LessonRunner, LessonTask, LlmBridge, MaterialStimulus,
-    MediaOutput, PlannedLesson, SkillReport, SkillReportStatus, read_learning_request,
-    write_lesson_bundle,
+    AgentLearningRequest, ArtifactKind, ArtifactRef, FeedbackPolicy, HoldoutSplit, LearnableAgent,
+    LearningInput, LearningIntent, LearningMaterial, LearningSession, LearningSource, LessonRunner,
+    LessonTask, LlmBridge, MaterialStimulus, MediaOutput, PlannedLesson, SkillReport,
+    SkillReportStatus, read_learning_request, read_skill_package, write_lesson_bundle,
+    write_skill_package,
 };
 use artificial_psyarch::skill_registry::SkillBoundary;
 
@@ -202,6 +203,56 @@ fn trained_agent_can_answer_later_teacher_off_probe() {
 }
 
 #[test]
+fn skill_package_round_trip_preserves_teacher_off_recall() {
+    let package_path = "target/test-learned-skill-package.json";
+    let train_lesson = shape_lesson("lesson-train", TeacherMode::FeedbackOnly);
+    let probe_lesson = shape_lesson("lesson-probe", TeacherMode::TeacherOff);
+    let mut agent = LearnableAgent::new("agent");
+    let runner = LessonRunner::new("agent");
+
+    runner.run_with_agent(&mut agent, &train_lesson);
+    write_skill_package(
+        package_path,
+        &agent.export_skill_package("shape-skill", "lesson-train"),
+    )
+    .unwrap();
+
+    let loaded = LearnableAgent::from_skill_package(read_skill_package(package_path).unwrap());
+    let mut loaded = loaded;
+    let report = runner.run_probe_with_agent(&mut loaded, &probe_lesson);
+
+    assert_eq!(report.holdout_attempts[0].response, "ClassifyRedCircle");
+    assert_eq!(loaded.memory_rows(), 1);
+}
+
+#[test]
+fn learning_session_probe_does_not_write_memory() {
+    let train_lesson = shape_lesson("lesson-train", TeacherMode::FeedbackOnly);
+    let probe_lesson = shape_lesson("lesson-probe", TeacherMode::TeacherOff);
+    let mut session = LearningSession::new("agent");
+
+    session.run_lessons(std::slice::from_ref(&train_lesson));
+    let memory_after_train = session.agent().memory_rows();
+    let message = session.reply_to_lesson(&probe_lesson, LearningIntent::Probe);
+
+    assert_eq!(message.text, "ClassifyRedCircle");
+    assert_eq!(session.agent().memory_rows(), memory_after_train);
+    assert_eq!(session.reports().len(), 2);
+}
+
+#[test]
+fn probe_request_contract_is_teacher_off_only() {
+    let request = AgentLearningRequest::probe_text("probe-0", "red circle");
+    let response = PlannedLesson.plan_lesson(request.clone());
+
+    assert_eq!(request.intent, LearningIntent::Probe);
+    assert_eq!(request.teacher_mode, TeacherMode::TeacherOff);
+    assert_eq!(request.feedback_policy, FeedbackPolicy::NoFeedback);
+    assert_eq!(request.holdout.split, HoldoutSplit::AllProbe);
+    assert!(!response.lesson.is_trainable());
+}
+
+#[test]
 fn learning_request_json_can_be_imported_and_bundle_exported() {
     let request_path = "target/test-learning-request.json";
     let bundle_path = "target/test-learning-bundle.json";
@@ -214,4 +265,25 @@ fn learning_request_json_can_be_imported_and_bundle_exported() {
 
     write_lesson_bundle(bundle_path, &report).unwrap();
     assert!(std::fs::metadata(bundle_path).unwrap().is_file());
+}
+
+fn shape_lesson(id: &str, mode: TeacherMode) -> artificial_psyarch::learning::Lesson {
+    LearningInput::new(
+        LearningSource::User,
+        LearningMaterial::TaskSet(vec![
+            LessonTask::new("shape", MaterialStimulus::Text("red circle".to_owned()))
+                .with_expected_action("ClassifyRedCircle"),
+        ]),
+        "shape",
+        mode,
+        feedback_policy_for_mode(mode),
+    )
+    .into_lesson(id)
+}
+
+fn feedback_policy_for_mode(mode: TeacherMode) -> FeedbackPolicy {
+    match mode {
+        TeacherMode::TeacherOff => FeedbackPolicy::NoFeedback,
+        _ => FeedbackPolicy::AutomaticExaminer,
+    }
 }

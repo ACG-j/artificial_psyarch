@@ -18,6 +18,7 @@ pub enum AppCommand {
     QueueLlmLesson,
     ImportAgentRequest,
     RunQueuedLessons,
+    ProbeAgent,
     ExportLastReport,
     RunLocalRecords,
     Insert(char),
@@ -83,12 +84,13 @@ const EDIT_CONTROL_COMMANDS: [(KeyCode, AppCommand); 11] = [
     (KeyCode::Escape, AppCommand::StartEscapeSequence),
 ];
 
-const CONTROL_CHAR_COMMANDS: [(char, AppCommand); 7] = [
+const CONTROL_CHAR_COMMANDS: [(char, AppCommand); 8] = [
     ('q', AppCommand::Quit),
     ('c', AppCommand::Quit),
     ('l', AppCommand::QueueLlmLesson),
     ('o', AppCommand::ImportAgentRequest),
     ('x', AppCommand::RunQueuedLessons),
+    ('p', AppCommand::ProbeAgent),
     ('e', AppCommand::ExportLastReport),
     ('r', AppCommand::RunLocalRecords),
 ];
