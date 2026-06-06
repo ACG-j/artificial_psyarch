@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum AtomKind {
     Observation,
     Action,
@@ -9,7 +11,7 @@ pub enum AtomKind {
     Control,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StateAtom {
     pub key: String,
     pub kind: AtomKind,
@@ -70,7 +72,7 @@ impl DualEnergyStatePool {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Feedback {
     Reward,
     Punishment,
@@ -85,7 +87,7 @@ impl Feedback {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemoryEvent<A> {
     pub context: String,
     pub state_id: String,
@@ -127,21 +129,33 @@ where
     }
 
     pub fn best_action(&self, context: &str, state_id: &str, actions: &[A]) -> A {
-        actions
-            .iter()
-            .copied()
-            .max_by_key(|action| self.score_action(context, state_id, *action))
-            .expect("policy requires at least one action")
+        self.best_action_first_tie(context, state_id, actions)
+    }
+
+    pub fn best_action_first_tie(&self, context: &str, state_id: &str, actions: &[A]) -> A {
+        let mut iter = actions.iter().copied();
+        let mut best = iter.next().expect("policy requires at least one action");
+        let mut best_score = self.score_action(context, state_id, best);
+
+        for action in iter {
+            let score = self.score_action(context, state_id, action);
+            if score > best_score {
+                best = action;
+                best_score = score;
+            }
+        }
+
+        best
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TeacherMode {
     FeedbackOnly,
     TeacherOff,
 }
 
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AuditTrace {
     pub feedback_visible_to_learner: bool,
     pub memory_write_enabled: bool,

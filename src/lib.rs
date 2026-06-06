@@ -6,4 +6,5 @@
 //! skill reload.
 
 pub mod ap;
+pub mod prediction;
 pub mod repeat_map;

@@ -1,5 +1,9 @@
 use artificial_psyarch::ap::TeacherMode;
-use artificial_psyarch::repeat_map::{RepeatMapLearner, RepeatMapWorld, run_phase, train_repeats};
+use artificial_psyarch::prediction::CognitiveFeelingKind;
+use artificial_psyarch::repeat_map::local_runner::{LocalRunConfig, run_local_records};
+use artificial_psyarch::repeat_map::{
+    ACTIONS, RepeatMapLearner, RepeatMapWorld, run_phase, train_repeats,
+};
 
 #[test]
 fn feedback_memory_learns_and_holds_under_teacher_off() {
@@ -46,6 +50,48 @@ fn skill_package_reload_preserves_acquired_mapping() {
 }
 
 #[test]
+fn strict_core_records_successor_predictions_and_feelings() {
+    let world = RepeatMapWorld::new("alpha", 1103, 12);
+    let state = &world.states()[0];
+    let mut learner = RepeatMapLearner::default();
+
+    for action in ACTIONS {
+        let feedback = world.commit_action(state, action);
+        learner.receive_feedback(
+            world.context(),
+            state,
+            action,
+            feedback,
+            TeacherMode::FeedbackOnly,
+        );
+    }
+
+    assert_eq!(learner.memory_len(), ACTIONS.len());
+    assert_eq!(learner.successor_memory_len(), ACTIONS.len());
+
+    let selected = learner.select_action(world.context(), state);
+    let feedback = world.commit_action(state, selected);
+    let expected_successor = format!("feedback::{feedback:?}");
+    assert!(
+        learner
+            .last_prediction()
+            .unwrap()
+            .candidates
+            .iter()
+            .any(|candidate| candidate.key == expected_successor)
+    );
+    assert!(matches!(
+        learner.last_feeling().unwrap().kind,
+        CognitiveFeelingKind::Closure | CognitiveFeelingKind::Uncertainty
+    ));
+
+    let package = learner.export_skill_package("repeat-map-alpha");
+    let mut reloaded = RepeatMapLearner::from_skill_package(package);
+    reloaded.select_action(world.context(), state);
+    assert!(reloaded.last_prediction().unwrap().strongest().is_some());
+}
+
+#[test]
 fn beta_context_relearning_does_not_need_hidden_answers() {
     let alpha = RepeatMapWorld::new("alpha", 3301, 12);
     let beta = RepeatMapWorld::new("beta", 3301, 12);
@@ -63,4 +109,59 @@ fn beta_context_relearning_does_not_need_hidden_answers() {
 
     let beta_holdout = run_phase(&beta, &mut learner, TeacherMode::TeacherOff);
     assert_eq!(beta_holdout.accuracy, 1.0);
+}
+
+#[test]
+fn local_records_cover_three_non_api_groups_without_teacher_leakage() {
+    let records = run_local_records(&LocalRunConfig {
+        seeds: vec![1103, 2207],
+        state_count: 12,
+        train_repeats: 4,
+    });
+
+    assert_eq!(records.seed_count, 2);
+    assert_eq!(records.participant_identity.len(), 3);
+    assert!(records.summary.validation_passed);
+    assert_eq!(records.summary.error_count, 0);
+    assert!(records.validation_errors.is_empty());
+
+    let group_ids: Vec<_> = records
+        .participant_identity
+        .iter()
+        .map(|id| id.route_id)
+        .collect();
+    assert_eq!(
+        group_ids,
+        vec![
+            "G1A_RM_AP_STYLE",
+            "G1B_RM_STRICT_CORE_BRIDGE",
+            "G2_RM_FIXED_HEURISTIC"
+        ]
+    );
+
+    for seed_run in &records.seed_runs {
+        assert_eq!(seed_run.groups.len(), 3);
+        for group in &seed_run.groups {
+            if group.group_id == "G1A_RM_AP_STYLE" || group.group_id == "G1B_RM_STRICT_CORE_BRIDGE"
+            {
+                assert_eq!(group.summary.alpha_holdout_accuracy, 1.0);
+                assert_eq!(group.summary.package_reload_accuracy, 1.0);
+                assert_eq!(group.summary.beta_holdout_accuracy, 1.0);
+            }
+
+            for phase_name in [
+                "pretest_alpha",
+                "alpha_holdout",
+                "package_reload",
+                "beta_holdout",
+            ] {
+                assert!(group.phases[phase_name].iter().all(|event| {
+                    event.feedback_to_learner.is_none()
+                        && !event.learning_enabled
+                        && !event.trace.audit.memory_write_enabled
+                        && !event.trace.audit.answer_visible_to_learner
+                }));
+            }
+        }
+    }
 }
