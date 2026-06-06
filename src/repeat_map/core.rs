@@ -2,8 +2,8 @@ use std::collections::HashMap;
 
 use crate::ap::{AuditTrace, DualEnergyStatePool, Feedback, MemoryEvent, MemoryStore, TeacherMode};
 use crate::prediction::{
-    CognitiveFeeling, CognitiveFeelingFactory, ExperienceFrame, PredictionConfig,
-    PredictionPackage, SuccessorMemory,
+    ActionConsequence, ActionConsequenceEvaluator, CognitiveFeeling, CognitiveFeelingFactory,
+    ExperienceFrame, PredictionConfig, PredictionPackage, SuccessorMemory,
 };
 use serde::{Deserialize, Serialize};
 
@@ -89,6 +89,7 @@ pub struct RepeatMapLearner {
     successor_memory: SuccessorMemory,
     last_prediction: Option<PredictionPackage>,
     last_feeling: Option<CognitiveFeeling>,
+    last_consequence: Option<ActionConsequence>,
 }
 
 impl RepeatMapLearner {
@@ -100,13 +101,17 @@ impl RepeatMapLearner {
         self.pool.observe(format!("color::{}", state.color));
         self.pool.observe(format!("mark::{}", state.mark));
 
-        let action = self.memory.best_action(context, &state.id, &ACTIONS);
+        let action = self.best_action_by_consequence(context, state);
         self.pool.mark_action(format!("action::{action:?}"));
 
         let current_keys = repeat_map_state_keys(context, state, action);
-        let prediction = self
-            .successor_memory
-            .predict_cstar(&current_keys, PredictionConfig::default());
+        let required_keys = repeat_map_required_keys(context, state, action);
+        let prediction = self.successor_memory.predict_cstar_with_required_keys(
+            &current_keys,
+            &required_keys,
+            PredictionConfig::default(),
+        );
+        self.last_consequence = Some(ActionConsequenceEvaluator::evaluate(&prediction));
         prediction.inject_virtual_energy(&mut self.pool);
         self.last_feeling = Some(CognitiveFeelingFactory::from_prediction(&prediction, None));
         self.last_prediction = Some(prediction);
@@ -143,9 +148,13 @@ impl RepeatMapLearner {
                     repeat_map_successor_keys(feedback),
                 ));
                 let current_keys = repeat_map_state_keys(context, state, action);
-                let prediction = self
-                    .successor_memory
-                    .predict_cstar(&current_keys, PredictionConfig::default());
+                let required_keys = repeat_map_required_keys(context, state, action);
+                let prediction = self.successor_memory.predict_cstar_with_required_keys(
+                    &current_keys,
+                    &required_keys,
+                    PredictionConfig::default(),
+                );
+                self.last_consequence = Some(ActionConsequenceEvaluator::evaluate(&prediction));
                 self.last_feeling = Some(CognitiveFeelingFactory::from_prediction(
                     &prediction,
                     Some(&format!("feedback::{feedback:?}")),
@@ -180,6 +189,7 @@ impl RepeatMapLearner {
             successor_memory,
             last_prediction: None,
             last_feeling: None,
+            last_consequence: None,
         }
     }
 
@@ -201,6 +211,40 @@ impl RepeatMapLearner {
 
     pub fn last_feeling(&self) -> Option<&CognitiveFeeling> {
         self.last_feeling.as_ref()
+    }
+
+    pub fn last_consequence(&self) -> Option<ActionConsequence> {
+        self.last_consequence
+    }
+
+    fn best_action_by_consequence(&self, context: &str, state: &PublicState) -> Action {
+        let mut best = ACTIONS[0];
+        let mut best_drive = f32::NEG_INFINITY;
+        let mut saw_consequence = false;
+
+        for action in ACTIONS {
+            let current_keys = repeat_map_state_keys(context, state, action);
+            let required_keys = repeat_map_required_keys(context, state, action);
+            let prediction = self.successor_memory.predict_cstar_with_required_keys(
+                &current_keys,
+                &required_keys,
+                PredictionConfig::default(),
+            );
+            let consequence = ActionConsequenceEvaluator::evaluate(&prediction);
+            if consequence.expected_reward > 0.0 || consequence.expected_punishment > 0.0 {
+                saw_consequence = true;
+            }
+            if consequence.drive > best_drive {
+                best = action;
+                best_drive = consequence.drive;
+            }
+        }
+
+        if saw_consequence {
+            best
+        } else {
+            self.memory.best_action(context, &state.id, &ACTIONS)
+        }
     }
 }
 
@@ -301,4 +345,12 @@ fn repeat_map_successor_keys(feedback: Feedback) -> Vec<String> {
             "feeling::mismatch".to_owned(),
         ],
     }
+}
+
+fn repeat_map_required_keys(context: &str, state: &PublicState, action: Action) -> Vec<String> {
+    vec![
+        format!("context::{context}"),
+        format!("state::{}", state.id),
+        format!("action::{action:?}"),
+    ]
 }

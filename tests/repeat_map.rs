@@ -92,6 +92,33 @@ fn strict_core_records_successor_predictions_and_feelings() {
 }
 
 #[test]
+fn strict_core_action_choice_uses_predicted_consequence_drive() {
+    let world = RepeatMapWorld::new("alpha", 1103, 12);
+    let state = &world.states()[0];
+    let mut learner = RepeatMapLearner::default();
+
+    for action in ACTIONS {
+        let feedback = world.commit_action(state, action);
+        learner.receive_feedback(
+            world.context(),
+            state,
+            action,
+            feedback,
+            TeacherMode::FeedbackOnly,
+        );
+    }
+
+    let selected = learner.select_action(world.context(), state);
+    assert_eq!(
+        world.commit_action(state, selected),
+        artificial_psyarch::ap::Feedback::Reward
+    );
+    let consequence = learner.last_consequence().unwrap();
+    assert!(consequence.drive > 0.0);
+    assert!(consequence.expected_reward > consequence.expected_punishment);
+}
+
+#[test]
 fn beta_context_relearning_does_not_need_hidden_answers() {
     let alpha = RepeatMapWorld::new("alpha", 3301, 12);
     let beta = RepeatMapWorld::new("beta", 3301, 12);

@@ -37,10 +37,24 @@ impl SuccessorMemory {
     }
 
     pub fn recall_bn(&self, current_keys: &[String], limit: usize) -> Vec<BnRecall> {
+        self.recall_bn_with_required_keys(current_keys, &[], limit)
+    }
+
+    pub fn recall_bn_with_required_keys(
+        &self,
+        current_keys: &[String],
+        required_keys: &[String],
+        limit: usize,
+    ) -> Vec<BnRecall> {
         let mut recalls: Vec<_> = self
             .frames
             .iter()
             .enumerate()
+            .filter(|(_, frame)| {
+                required_keys
+                    .iter()
+                    .all(|required| frame.state_keys.contains(required))
+            })
             .filter_map(|(frame_index, frame)| {
                 let overlap = frame
                     .state_keys
@@ -70,7 +84,17 @@ impl SuccessorMemory {
         current_keys: &[String],
         config: PredictionConfig,
     ) -> PredictionPackage {
-        let recalls = self.recall_bn(current_keys, config.bn_limit);
+        self.predict_cstar_with_required_keys(current_keys, &[], config)
+    }
+
+    pub fn predict_cstar_with_required_keys(
+        &self,
+        current_keys: &[String],
+        required_keys: &[String],
+        config: PredictionConfig,
+    ) -> PredictionPackage {
+        let recalls =
+            self.recall_bn_with_required_keys(current_keys, required_keys, config.bn_limit);
         let mut candidate_energy = HashMap::<String, f32>::new();
 
         for recall in &recalls {
@@ -140,6 +164,14 @@ impl PredictionPackage {
         self.candidates.first()
     }
 
+    pub fn energy_for(&self, key: &str) -> f32 {
+        self.candidates
+            .iter()
+            .find(|candidate| candidate.key == key)
+            .map(|candidate| candidate.energy)
+            .unwrap_or(0.0)
+    }
+
     pub fn inject_virtual_energy(&self, pool: &mut DualEnergyStatePool) {
         for candidate in &self.candidates {
             pool.upsert(StateAtom {
@@ -205,6 +237,27 @@ impl CognitiveFeelingFactory {
                 strength: strongest.energy,
                 reason: format!("strong_successor_prediction::{}", strongest.key),
             },
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ActionConsequence {
+    pub expected_reward: f32,
+    pub expected_punishment: f32,
+    pub drive: f32,
+}
+
+pub struct ActionConsequenceEvaluator;
+
+impl ActionConsequenceEvaluator {
+    pub fn evaluate(package: &PredictionPackage) -> ActionConsequence {
+        let expected_reward = package.energy_for("feedback::Reward");
+        let expected_punishment = package.energy_for("feedback::Punishment");
+        ActionConsequence {
+            expected_reward,
+            expected_punishment,
+            drive: expected_reward - expected_punishment,
         }
     }
 }
