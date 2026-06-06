@@ -8,6 +8,7 @@
 pub mod ap;
 pub mod count_loop;
 pub mod feature_combo;
+pub mod math_slice;
 pub mod prediction;
 pub mod repeat_map;
 pub mod sensor_assoc;
