@@ -23,12 +23,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let config = parse_args()?;
     let records = run_local_records(&config.run);
 
-    if let Some(parent) = config.out.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::write(&config.out, serde_json::to_string_pretty(&records)?)?;
+    write_records(&config.out, &records)?;
     println!("wrote {}", config.out.display());
 
+    Ok(())
+}
+
+fn write_records(
+    out: &PathBuf,
+    records: &artificial_psyarch::repeat_map::records::Records,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if let Some(parent) = out.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(out, serde_json::to_string_pretty(records)?)?;
     Ok(())
 }
 
@@ -37,37 +45,118 @@ fn parse_args() -> Result<CliConfig, Box<dyn std::error::Error>> {
     let mut args = env::args().skip(1);
 
     while let Some(arg) = args.next() {
-        match arg.as_str() {
-            "--seeds" => {
-                let value = args.next().ok_or("--seeds requires a value")?;
-                config.run.seeds = value
-                    .split(',')
-                    .map(str::parse)
-                    .collect::<Result<Vec<u64>, _>>()?;
-            }
-            "--state-count" => {
-                config.run.state_count = args
-                    .next()
-                    .ok_or("--state-count requires a value")?
-                    .parse()?;
-            }
-            "--train-repeats" => {
-                config.run.train_repeats = args
-                    .next()
-                    .ok_or("--train-repeats requires a value")?
-                    .parse()?;
-            }
-            "--out" => {
-                config.out = PathBuf::from(args.next().ok_or("--out requires a value")?);
-            }
-            "--help" | "-h" => {
-                print_help();
-                std::process::exit(0);
-            }
-            other => return Err(format!("unknown argument: {other}").into()),
-        }
+        apply_arg(&mut config, &arg, &mut args)?;
     }
+    validate_config(&config)?;
+    Ok(config)
+}
 
+fn apply_arg(
+    config: &mut CliConfig,
+    arg: &str,
+    args: &mut impl Iterator<Item = String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let handler = find_flag_handler(arg)?;
+    handler(config, args)
+}
+
+type CliHandler =
+    fn(&mut CliConfig, &mut dyn Iterator<Item = String>) -> Result<(), Box<dyn std::error::Error>>;
+
+#[derive(Clone, Copy)]
+struct CliFlag {
+    name: &'static str,
+    handler: CliHandler,
+}
+
+fn find_flag_handler(arg: &str) -> Result<CliHandler, Box<dyn std::error::Error>> {
+    [
+        CliFlag {
+            name: "--seeds",
+            handler: apply_seeds,
+        },
+        CliFlag {
+            name: "--state-count",
+            handler: apply_state_count,
+        },
+        CliFlag {
+            name: "--train-repeats",
+            handler: apply_train_repeats,
+        },
+        CliFlag {
+            name: "--out",
+            handler: apply_out,
+        },
+        CliFlag {
+            name: "--help",
+            handler: exit_help,
+        },
+        CliFlag {
+            name: "-h",
+            handler: exit_help,
+        },
+    ]
+    .into_iter()
+    .find_map(|flag| (flag.name == arg).then_some(flag.handler))
+    .ok_or_else(|| format!("unknown argument: {arg}").into())
+}
+
+fn apply_seeds(
+    config: &mut CliConfig,
+    args: &mut dyn Iterator<Item = String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    config.run.seeds = parse_seed_csv(&next_arg(args, "--seeds")?)?;
+    Ok(())
+}
+
+fn apply_state_count(
+    config: &mut CliConfig,
+    args: &mut dyn Iterator<Item = String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    config.run.state_count = next_arg(args, "--state-count")?.parse()?;
+    Ok(())
+}
+
+fn apply_train_repeats(
+    config: &mut CliConfig,
+    args: &mut dyn Iterator<Item = String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    config.run.train_repeats = next_arg(args, "--train-repeats")?.parse()?;
+    Ok(())
+}
+
+fn apply_out(
+    config: &mut CliConfig,
+    args: &mut dyn Iterator<Item = String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    config.out = PathBuf::from(next_arg(args, "--out")?);
+    Ok(())
+}
+
+fn exit_help(
+    _config: &mut CliConfig,
+    _args: &mut dyn Iterator<Item = String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    print_help();
+    std::process::exit(0);
+}
+
+fn next_arg(
+    args: &mut dyn Iterator<Item = String>,
+    name: &str,
+) -> Result<String, Box<dyn std::error::Error>> {
+    args.next()
+        .ok_or_else(|| format!("{name} requires a value").into())
+}
+
+fn parse_seed_csv(value: &str) -> Result<Vec<u64>, Box<dyn std::error::Error>> {
+    Ok(value
+        .split(',')
+        .map(str::parse)
+        .collect::<Result<Vec<u64>, _>>()?)
+}
+
+fn validate_config(config: &CliConfig) -> Result<(), Box<dyn std::error::Error>> {
     if config.run.seeds.is_empty() {
         return Err("at least one seed is required".into());
     }
@@ -77,8 +166,7 @@ fn parse_args() -> Result<CliConfig, Box<dyn std::error::Error>> {
     if config.run.train_repeats == 0 {
         return Err("--train-repeats must be greater than 0".into());
     }
-
-    Ok(config)
+    Ok(())
 }
 
 fn print_help() {

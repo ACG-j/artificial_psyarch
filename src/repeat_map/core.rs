@@ -229,33 +229,63 @@ impl RepeatMapLearner {
     }
 
     fn best_action_by_consequence(&self, context: &str, state: &PublicState) -> Action {
-        let mut best = ACTIONS[0];
-        let mut best_drive = f32::NEG_INFINITY;
-        let mut saw_consequence = false;
-
-        for action in ACTIONS {
-            let current_keys = repeat_map_state_keys(context, state, action);
-            let required_keys = repeat_map_required_keys(context, state, action);
-            let prediction = self.successor_memory.predict_cstar_with_required_keys(
-                &current_keys,
-                &required_keys,
-                PredictionConfig::default(),
-            );
-            let consequence = ActionConsequenceEvaluator::evaluate(&prediction);
-            if consequence.expected_reward > 0.0 || consequence.expected_punishment > 0.0 {
-                saw_consequence = true;
-            }
-            if consequence.drive > best_drive {
-                best = action;
-                best_drive = consequence.drive;
-            }
-        }
-
-        if saw_consequence {
-            best
+        let candidates = self.consequence_candidates(context, state);
+        if candidates.iter().any(ConsequenceCandidate::has_signal) {
+            candidates
+                .into_iter()
+                .max_by(|left, right| left.drive.total_cmp(&right.drive))
+                .expect("repeat map action set is non-empty")
+                .action
         } else {
             self.memory.best_action(context, &state.id, &ACTIONS)
         }
+    }
+
+    fn consequence_candidates(
+        &self,
+        context: &str,
+        state: &PublicState,
+    ) -> Vec<ConsequenceCandidate> {
+        ACTIONS
+            .into_iter()
+            .map(|action| self.consequence_candidate(context, state, action))
+            .collect()
+    }
+
+    fn consequence_candidate(
+        &self,
+        context: &str,
+        state: &PublicState,
+        action: Action,
+    ) -> ConsequenceCandidate {
+        let current_keys = repeat_map_state_keys(context, state, action);
+        let required_keys = repeat_map_required_keys(context, state, action);
+        let prediction = self.successor_memory.predict_cstar_with_required_keys(
+            &current_keys,
+            &required_keys,
+            PredictionConfig::default(),
+        );
+        let consequence = ActionConsequenceEvaluator::evaluate(&prediction);
+        ConsequenceCandidate {
+            action,
+            drive: consequence.drive,
+            expected_reward: consequence.expected_reward,
+            expected_punishment: consequence.expected_punishment,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct ConsequenceCandidate {
+    action: Action,
+    drive: f32,
+    expected_reward: f32,
+    expected_punishment: f32,
+}
+
+impl ConsequenceCandidate {
+    fn has_signal(&self) -> bool {
+        self.expected_reward > 0.0 || self.expected_punishment > 0.0
     }
 }
 
