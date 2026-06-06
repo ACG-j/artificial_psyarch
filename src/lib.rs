@@ -7,6 +7,7 @@
 
 pub mod core;
 pub mod experiments;
+pub mod paper_artifact;
 pub mod repeat_map;
 
 pub use core::ap;
