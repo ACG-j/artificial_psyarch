@@ -1,0 +1,286 @@
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Direction, Layout, Margin, Rect};
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Borders, List, ListItem, Paragraph, Wrap};
+
+use super::app::{AppState, FocusPane};
+
+pub fn render(frame: &mut Frame<'_>, app: &AppState) {
+    let layout = AppLayout::new(frame.area());
+
+    render_chat(frame, layout.chat, app);
+    render_queue(frame, layout.queue, app);
+    render_state(frame, layout.state, app);
+    render_trace(frame, layout.trace, app);
+    render_input(frame, layout.input, app);
+    render_status(frame, layout.status, app);
+    set_input_cursor(frame, layout.input, &app.input);
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct AppLayout {
+    chat: Rect,
+    queue: Rect,
+    state: Rect,
+    trace: Rect,
+    input: Rect,
+    status: Rect,
+}
+
+impl AppLayout {
+    fn new(area: Rect) -> Self {
+        let root = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Min(8),
+                Constraint::Length(3),
+                Constraint::Length(1),
+            ])
+            .split(area);
+        let panes = content_panes(root[0]);
+        Self {
+            chat: panes.chat,
+            queue: panes.queue,
+            state: panes.state,
+            trace: panes.trace,
+            input: root[1],
+            status: root[2],
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ContentPanes {
+    chat: Rect,
+    queue: Rect,
+    state: Rect,
+    trace: Rect,
+}
+
+fn content_panes(area: Rect) -> ContentPanes {
+    match layout_mode(area.width) {
+        LayoutMode::Wide => wide_panes(area),
+        LayoutMode::Medium => medium_panes(area),
+        LayoutMode::Narrow => narrow_panes(area),
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LayoutMode {
+    Wide,
+    Medium,
+    Narrow,
+}
+
+fn layout_mode(width: u16) -> LayoutMode {
+    if width >= 120 {
+        LayoutMode::Wide
+    } else if width >= 78 {
+        LayoutMode::Medium
+    } else {
+        LayoutMode::Narrow
+    }
+}
+
+fn wide_panes(area: Rect) -> ContentPanes {
+    let main = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Percentage(34),
+            Constraint::Percentage(33),
+            Constraint::Percentage(33),
+        ])
+        .split(area);
+    let right = split_vertical(main[2]);
+    ContentPanes {
+        chat: main[0],
+        queue: main[1],
+        state: right[0],
+        trace: right[1],
+    }
+}
+
+fn medium_panes(area: Rect) -> ContentPanes {
+    let rows = split_vertical(area);
+    let top = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
+        .split(rows[0]);
+    let bottom = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
+        .split(rows[1]);
+    ContentPanes {
+        chat: top[0],
+        queue: top[1],
+        state: bottom[0],
+        trace: bottom[1],
+    }
+}
+
+fn narrow_panes(area: Rect) -> ContentPanes {
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Percentage(34),
+            Constraint::Percentage(26),
+            Constraint::Percentage(20),
+            Constraint::Percentage(20),
+        ])
+        .split(area);
+    ContentPanes {
+        chat: rows[0],
+        queue: rows[1],
+        state: rows[2],
+        trace: rows[3],
+    }
+}
+
+fn split_vertical(area: Rect) -> std::rc::Rc<[Rect]> {
+    Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
+        .split(area)
+}
+
+fn render_chat(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
+    let lines = app.chat.iter().map(|line| ListItem::new(line.as_str()));
+    frame.render_widget(
+        List::new(lines).block(block(FocusPane::Chat, app.focus)),
+        area,
+    );
+}
+
+fn render_queue(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
+    let items = app.queue.iter().enumerate().map(|(index, input)| {
+        ListItem::new(format!(
+            "{}. {:?} | {:?} | {}",
+            index + 1,
+            input.source,
+            input.feedback_policy,
+            input.goal
+        ))
+    });
+    frame.render_widget(
+        List::new(items).block(block(FocusPane::Queue, app.focus)),
+        area,
+    );
+}
+
+fn render_state(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
+    let lines = vec![
+        Line::from(vec![
+            Span::styled("focus: ", Style::default().fg(Color::Gray)),
+            Span::raw(app.focus.title()),
+        ]),
+        Line::from(format!("queued lessons: {}", app.queue.len())),
+        Line::from(format!("lesson reports: {}", app.reports.len())),
+        Line::from(format!("summary: {}", app.summary)),
+        Line::from("agent bridge: JSON request -> planned lesson -> runner -> report"),
+        Line::from("media outputs: text now, image/audio artifact refs reserved"),
+    ];
+    frame.render_widget(
+        Paragraph::new(lines)
+            .wrap(Wrap { trim: true })
+            .block(block(FocusPane::State, app.focus)),
+        area,
+    );
+}
+
+fn render_trace(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
+    let items = app
+        .trace
+        .iter()
+        .rev()
+        .map(|line| ListItem::new(line.as_str()));
+    frame.render_widget(
+        List::new(items).block(block(FocusPane::Trace, app.focus)),
+        area,
+    );
+}
+
+fn render_input(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
+    let input = visible_input_text(&app.input);
+    frame.render_widget(
+        Paragraph::new(input)
+            .wrap(Wrap { trim: false })
+            .block(Block::default().borders(Borders::ALL).title("Input")),
+        area,
+    );
+}
+
+fn visible_input_text(input: &str) -> String {
+    if input.is_empty() {
+        "type a lesson goal, Enter to queue".to_owned()
+    } else {
+        input.to_owned()
+    }
+}
+
+fn render_status(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
+    let artifact_count = app.artifacts.len();
+    let status = format!(
+        "backend=termwiz | focus={} | lessons={} | artifacts={} | Ctrl-Q/C quit",
+        app.focus.title(),
+        app.queue.len(),
+        artifact_count
+    );
+    frame.render_widget(Paragraph::new(status).style(Color::DarkGray), area);
+}
+
+fn set_input_cursor(frame: &mut Frame<'_>, area: Rect, input: &str) {
+    let inner = area.inner(Margin::new(1, 1));
+    if inner.is_empty() {
+        return;
+    }
+    let cursor = input_cursor_position(inner, input);
+    frame.set_cursor_position((cursor.x, cursor.y));
+}
+
+fn input_cursor_position(area: Rect, input: &str) -> Rect {
+    let width = area.width.max(1) as usize;
+    let char_count = input.chars().count();
+    let col = (char_count % width) as u16;
+    let row = (char_count / width) as u16;
+    Rect::new(
+        area.x.saturating_add(col),
+        area.y
+            .saturating_add(row.min(area.height.saturating_sub(1))),
+        1,
+        1,
+    )
+}
+
+fn block(pane: FocusPane, focus: FocusPane) -> Block<'static> {
+    let style = if pane == focus {
+        Style::default()
+            .fg(Color::Cyan)
+            .add_modifier(Modifier::BOLD)
+    } else {
+        Style::default().fg(Color::Gray)
+    };
+    Block::default()
+        .borders(Borders::ALL)
+        .title(pane.title())
+        .border_style(style)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn layout_switches_with_width() {
+        assert_eq!(layout_mode(140), LayoutMode::Wide);
+        assert_eq!(layout_mode(90), LayoutMode::Medium);
+        assert_eq!(layout_mode(60), LayoutMode::Narrow);
+    }
+
+    #[test]
+    fn cursor_wraps_inside_input_area() {
+        let cursor = input_cursor_position(Rect::new(10, 5, 4, 1), "abcdef");
+        assert_eq!(cursor.x, 12);
+        assert_eq!(cursor.y, 5);
+    }
+}

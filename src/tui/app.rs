@@ -1,0 +1,259 @@
+use crate::ap::TeacherMode;
+use crate::experiments::local_runner::{ExperimentRunConfig, run_all_experiment_records};
+use crate::learning::{
+    AgentLearningRequest, ArtifactKind, ArtifactRef, FeedbackPolicy, LearningInput,
+    LearningMaterial, LearningSource, Lesson, LessonRunReport, LessonRunner, LlmBridge,
+    PlannedLesson, read_learning_request, write_lesson_bundle,
+};
+use ratatui::termwiz::input::InputEvent;
+
+use super::input::{AppCommand, InputFilter};
+
+#[derive(Debug, Clone)]
+pub struct AppState {
+    pub focus: FocusPane,
+    pub input: String,
+    pub chat: Vec<String>,
+    pub queue: Vec<Lesson>,
+    pub reports: Vec<LessonRunReport>,
+    pub trace: Vec<String>,
+    pub artifacts: Vec<ArtifactRef>,
+    pub summary: String,
+    pub input_filter: InputFilter,
+    pub should_quit: bool,
+}
+
+impl AppState {
+    pub fn new() -> Self {
+        Self {
+            focus: FocusPane::Chat,
+            input: String::new(),
+            chat: vec![
+                "AP TUI learning console".to_owned(),
+                "Enter: queue typed lesson | Ctrl-L: llm | Ctrl-O: import | Ctrl-X: run | Ctrl-E: export | Ctrl-R: records | Tab: focus | Ctrl-Q/C: quit".to_owned(),
+            ],
+            queue: Vec::new(),
+            reports: Vec::new(),
+            trace: vec!["teacher-off phases are audited for no feedback and no memory writes".to_owned()],
+            artifacts: vec![
+                ArtifactRef::new("artifact-text-0", ArtifactKind::Text, "inline://chat"),
+                ArtifactRef::new("artifact-image-slot", ArtifactKind::Image, "pending://termwiz-image"),
+                ArtifactRef::new("artifact-audio-slot", ArtifactKind::Audio, "pending://audio-output"),
+            ],
+            summary: "No experiment run yet".to_owned(),
+            input_filter: InputFilter::default(),
+            should_quit: false,
+        }
+    }
+
+    pub fn handle_input(&mut self, input: InputEvent) {
+        match input {
+            InputEvent::Key(event) => self.handle_command(AppCommand::from_key(event)),
+            InputEvent::Paste(text) => self.input_filter.push_paste(&mut self.input, &text),
+            InputEvent::Resized { .. } => self.handle_resize(),
+            _ => {}
+        }
+    }
+
+    pub fn handle_resize(&mut self) {
+        self.trace.push("terminal resized".to_owned());
+    }
+
+    fn handle_command(&mut self, command: AppCommand) {
+        match command {
+            command if self.apply_session_command(command) => {}
+            command if self.apply_queue_command(command) => {}
+            command if self.apply_action_command(command) => {}
+            command => self.apply_edit_command(command),
+        }
+    }
+
+    fn apply_session_command(&mut self, command: AppCommand) -> bool {
+        match command {
+            AppCommand::Quit => self.should_quit = true,
+            AppCommand::NextFocus => self.focus = self.focus.next(),
+            _ => return false,
+        }
+        true
+    }
+
+    fn apply_queue_command(&mut self, command: AppCommand) -> bool {
+        match command {
+            AppCommand::QueueUserLesson => self.enqueue_user_lesson(),
+            AppCommand::QueueLlmLesson => self.enqueue_llm_lesson(),
+            AppCommand::ImportAgentRequest => self.import_agent_request(),
+            _ => return false,
+        }
+        true
+    }
+
+    fn apply_action_command(&mut self, command: AppCommand) -> bool {
+        match command {
+            AppCommand::RunQueuedLessons => self.run_queued_lessons(),
+            AppCommand::ExportLastReport => self.export_last_report(),
+            AppCommand::RunLocalRecords => self.run_local_records(),
+            _ => return false,
+        }
+        true
+    }
+
+    fn apply_edit_command(&mut self, command: AppCommand) {
+        match command {
+            AppCommand::Backspace => self.input_filter.backspace(&mut self.input),
+            AppCommand::Insert(c) => self.input_filter.push_key_char(&mut self.input, c),
+            AppCommand::StartEscapeSequence => self.input_filter.start_escape_sequence(),
+            _ => {}
+        }
+    }
+
+    fn enqueue_user_lesson(&mut self) {
+        self.input_filter.flush_pending_text(&mut self.input);
+        if self.input.trim().is_empty() {
+            return;
+        }
+        let goal = self.input.trim().to_owned();
+        let request =
+            AgentLearningRequest::user_text(format!("tui-{}", self.queue.len()), goal.clone());
+        self.queue_response(PlannedLesson.plan_lesson(request));
+        self.chat.push(format!("user lesson queued: {goal}"));
+        self.trace
+            .push("queued user-scored feedback-only lesson".to_owned());
+        self.input.clear();
+    }
+
+    fn enqueue_llm_lesson(&mut self) {
+        let input = LearningInput::new(
+            LearningSource::Llm {
+                provider: "adapter".to_owned(),
+                model: "pending".to_owned(),
+            },
+            LearningMaterial::text(
+                "LLM will transform source material into AP lesson tasks".to_owned(),
+            ),
+            "prepare AP learning curriculum",
+            TeacherMode::FeedbackOnly,
+            FeedbackPolicy::LlmScored,
+        );
+        self.queue
+            .push(input.into_lesson(format!("llm-{}", self.queue.len())));
+        self.chat.push("llm lesson adapter queued".to_owned());
+        self.trace
+            .push("LLM role: curriculum/feedback helper, not teacher-off answer path".to_owned());
+    }
+
+    fn import_agent_request(&mut self) {
+        match read_learning_request("target/ap-learning-request.json") {
+            Ok(request) => self.queue_response(PlannedLesson.plan_lesson(request)),
+            Err(error) => self.trace.push(format!("agent import failed: {error}")),
+        }
+    }
+
+    fn queue_response(&mut self, response: crate::learning::AgentLearningResponse) {
+        self.trace.push(format!(
+            "planned lesson from request {}",
+            response.request_id
+        ));
+        self.artifacts.extend(response.artifacts);
+        self.queue.push(response.lesson);
+    }
+
+    fn run_queued_lessons(&mut self) {
+        let runner = LessonRunner::new("interactive");
+        let reports: Vec<_> = self.queue.iter().map(|lesson| runner.run(lesson)).collect();
+        self.chat
+            .push(format!("ran {} queued lesson(s)", reports.len()));
+        self.trace.extend(reports.iter().map(report_summary));
+        self.reports.extend(reports);
+    }
+
+    fn export_last_report(&mut self) {
+        match self.reports.last().cloned() {
+            Some(report) => self.write_last_report(report),
+            None => self.trace.push("no lesson report to export".to_owned()),
+        }
+    }
+
+    fn write_last_report(&mut self, report: LessonRunReport) {
+        match write_lesson_bundle("target/ap-tui-last-run.json", &report) {
+            Ok(()) => self
+                .trace
+                .push("exported target/ap-tui-last-run.json".to_owned()),
+            Err(error) => self.trace.push(format!("export failed: {error}")),
+        }
+    }
+
+    fn run_local_records(&mut self) {
+        let records = run_all_experiment_records(ExperimentRunConfig { train_repeats: 8 });
+        self.summary = format!(
+            "{} experiments, {} events, holdouts_passed={}, validation_errors={}",
+            records.summary.experiment_count,
+            records.summary.event_count,
+            records.summary.all_holdouts_passed,
+            records.validation_errors.len()
+        );
+        self.chat.push("local AP-Core records refreshed".to_owned());
+        self.trace.push(self.summary.clone());
+    }
+}
+
+impl Default for AppState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+fn report_summary(report: &LessonRunReport) -> String {
+    format!(
+        "{} train={:.2} holdout={:.2} status={:?}",
+        report.lesson_id,
+        report.skill_report.train_accuracy(),
+        report.skill_report.holdout_accuracy(),
+        report.skill_report.status
+    )
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FocusPane {
+    Chat,
+    Queue,
+    State,
+    Trace,
+    Artifacts,
+}
+
+const FOCUS_PANES: [FocusPane; 5] = [
+    FocusPane::Chat,
+    FocusPane::Queue,
+    FocusPane::State,
+    FocusPane::Trace,
+    FocusPane::Artifacts,
+];
+
+const FOCUS_TITLES: [&str; 5] = [
+    "Chat",
+    "Learning Queue",
+    "AP State",
+    "Trace / Audit",
+    "Artifacts",
+];
+
+impl FocusPane {
+    fn next(self) -> Self {
+        let current = FOCUS_PANES
+            .iter()
+            .position(|pane| *pane == self)
+            .unwrap_or_default();
+        FOCUS_PANES[(current + 1) % FOCUS_PANES.len()]
+    }
+
+    pub fn title(self) -> &'static str {
+        FOCUS_TITLES[self.index()]
+    }
+
+    fn index(self) -> usize {
+        FOCUS_PANES
+            .iter()
+            .position(|pane| *pane == self)
+            .unwrap_or_default()
+    }
+}

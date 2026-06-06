@@ -10,6 +10,7 @@ pub mod experiments;
 pub mod learning;
 pub mod paper_artifact;
 pub mod repeat_map;
+pub mod tui;
 
 pub use core::ap;
 pub use core::prediction;
