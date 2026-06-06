@@ -10,3 +10,4 @@ pub mod count_loop;
 pub mod feature_combo;
 pub mod prediction;
 pub mod repeat_map;
+pub mod sensor_assoc;
