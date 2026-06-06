@@ -97,11 +97,11 @@ impl SensorAssocLearner {
     }
 
     pub fn select_label_for_mode(&self, sample: &SensorSample, mode: TeacherMode) -> SensorLabel {
-        match mode {
-            TeacherMode::FeedbackOnly => self
-                .first_untried_label(sample)
-                .unwrap_or_else(|| self.best_scored_label(sample)),
-            TeacherMode::TeacherOff => self.best_scored_label(sample),
+        if mode.exploration_enabled() {
+            self.first_untried_label(sample)
+                .unwrap_or_else(|| self.best_scored_label(sample))
+        } else {
+            self.best_scored_label(sample)
         }
     }
 
@@ -112,23 +112,20 @@ impl SensorAssocLearner {
         feedback: Feedback,
         mode: TeacherMode,
     ) -> AuditTrace {
-        match mode {
-            TeacherMode::FeedbackOnly => {
-                *self
-                    .sample_label_attempts
-                    .entry(SampleLabel::new(sample, label))
-                    .or_default() += 1;
-                if feedback == Feedback::Reward {
-                    self.prototypes
-                        .entry(label)
-                        .or_default()
-                        .push(sample.bytes.clone());
-                }
-                self.memory_rows += 1;
-                AuditTrace::feedback_only()
+        if mode.memory_write_enabled() {
+            *self
+                .sample_label_attempts
+                .entry(SampleLabel::new(sample, label))
+                .or_default() += 1;
+            if feedback == Feedback::Reward {
+                self.prototypes
+                    .entry(label)
+                    .or_default()
+                    .push(sample.bytes.clone());
             }
-            TeacherMode::TeacherOff => AuditTrace::teacher_off(),
+            self.memory_rows += 1;
         }
+        AuditTrace::for_mode(mode)
     }
 
     pub fn score_label(&self, sample: &SensorSample, label: SensorLabel) -> i32 {

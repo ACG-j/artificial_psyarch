@@ -128,11 +128,11 @@ impl NoSolverMathLearner {
     }
 
     pub fn select_answer_for_mode(&self, question: &MathQuestion, mode: TeacherMode) -> MathAnswer {
-        match mode {
-            TeacherMode::FeedbackOnly => self
-                .first_untried_answer(question)
-                .unwrap_or_else(|| self.best_scored_answer(question)),
-            TeacherMode::TeacherOff => self.best_scored_answer(question),
+        if mode.exploration_enabled() {
+            self.first_untried_answer(question)
+                .unwrap_or_else(|| self.best_scored_answer(question))
+        } else {
+            self.best_scored_answer(question)
         }
     }
 
@@ -143,20 +143,17 @@ impl NoSolverMathLearner {
         feedback: Feedback,
         mode: TeacherMode,
     ) -> AuditTrace {
-        match mode {
-            TeacherMode::FeedbackOnly => {
-                *self
-                    .question_answer_attempts
-                    .entry(QuestionAnswer::new(question, answer))
-                    .or_default() += 1;
-                if feedback == Feedback::Reward {
-                    self.learn_rewarded_answer(question, answer);
-                }
-                self.memory_rows += 1;
-                AuditTrace::feedback_only()
+        if mode.memory_write_enabled() {
+            *self
+                .question_answer_attempts
+                .entry(QuestionAnswer::new(question, answer))
+                .or_default() += 1;
+            if feedback == Feedback::Reward {
+                self.learn_rewarded_answer(question, answer);
             }
-            TeacherMode::TeacherOff => AuditTrace::teacher_off(),
+            self.memory_rows += 1;
         }
+        AuditTrace::for_mode(mode)
     }
 
     pub fn score_answer(&self, question: &MathQuestion, answer: MathAnswer) -> i32 {

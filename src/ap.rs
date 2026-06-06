@@ -151,8 +151,32 @@ where
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TeacherMode {
+    TeacherOn,
     FeedbackOnly,
+    Fade,
+    NoAnswerFeedback,
     TeacherOff,
+}
+
+impl TeacherMode {
+    pub fn feedback_visible_to_learner(self) -> bool {
+        matches!(
+            self,
+            Self::TeacherOn | Self::FeedbackOnly | Self::Fade | Self::NoAnswerFeedback
+        )
+    }
+
+    pub fn memory_write_enabled(self) -> bool {
+        matches!(self, Self::TeacherOn | Self::FeedbackOnly | Self::Fade)
+    }
+
+    pub fn answer_visible_to_learner(self) -> bool {
+        matches!(self, Self::TeacherOn)
+    }
+
+    pub fn exploration_enabled(self) -> bool {
+        !matches!(self, Self::TeacherOff)
+    }
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -164,21 +188,32 @@ pub struct AuditTrace {
 }
 
 impl AuditTrace {
-    pub fn feedback_only() -> Self {
+    pub fn for_mode(mode: TeacherMode) -> Self {
         Self {
-            feedback_visible_to_learner: true,
-            memory_write_enabled: true,
+            feedback_visible_to_learner: mode.feedback_visible_to_learner(),
+            memory_write_enabled: mode.memory_write_enabled(),
             examiner_private_scoring: true,
-            answer_visible_to_learner: false,
+            answer_visible_to_learner: mode.answer_visible_to_learner(),
         }
     }
 
+    pub fn teacher_on() -> Self {
+        Self::for_mode(TeacherMode::TeacherOn)
+    }
+
+    pub fn feedback_only() -> Self {
+        Self::for_mode(TeacherMode::FeedbackOnly)
+    }
+
+    pub fn fade() -> Self {
+        Self::for_mode(TeacherMode::Fade)
+    }
+
+    pub fn no_answer_feedback() -> Self {
+        Self::for_mode(TeacherMode::NoAnswerFeedback)
+    }
+
     pub fn teacher_off() -> Self {
-        Self {
-            feedback_visible_to_learner: false,
-            memory_write_enabled: false,
-            examiner_private_scoring: true,
-            answer_visible_to_learner: false,
-        }
+        Self::for_mode(TeacherMode::TeacherOff)
     }
 }

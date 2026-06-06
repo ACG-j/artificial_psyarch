@@ -56,6 +56,10 @@ impl RepeatMapWorld {
     pub fn commit_action(&self, state: &PublicState, action: Action) -> Feedback {
         self.examiner.score(state, action)
     }
+
+    pub fn teacher_action(&self, state: &PublicState) -> Action {
+        self.examiner.answer(state)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -79,6 +83,13 @@ impl PrivateExaminer {
             Some(_) => Feedback::Punishment,
             None => panic!("unknown state {}", state.id),
         }
+    }
+
+    fn answer(&self, state: &PublicState) -> Action {
+        self.answer_table
+            .get(&state.id)
+            .copied()
+            .unwrap_or_else(|| panic!("unknown state {}", state.id))
     }
 }
 
@@ -134,36 +145,35 @@ impl RepeatMapLearner {
         feedback: Feedback,
         mode: TeacherMode,
     ) -> AuditTrace {
-        match mode {
-            TeacherMode::FeedbackOnly => {
-                self.pool.mark_feedback(format!("feedback::{feedback:?}"));
-                self.memory.write(MemoryEvent {
-                    context: context.to_owned(),
-                    state_id: state.id.clone(),
-                    action,
-                    feedback,
-                });
-                self.successor_memory.write(ExperienceFrame::new(
-                    repeat_map_state_keys(context, state, action),
-                    repeat_map_successor_keys(feedback),
-                ));
-                let current_keys = repeat_map_state_keys(context, state, action);
-                let required_keys = repeat_map_required_keys(context, state, action);
-                let prediction = self.successor_memory.predict_cstar_with_required_keys(
-                    &current_keys,
-                    &required_keys,
-                    PredictionConfig::default(),
-                );
-                self.last_consequence = Some(ActionConsequenceEvaluator::evaluate(&prediction));
-                self.last_feeling = Some(CognitiveFeelingFactory::from_prediction(
-                    &prediction,
-                    Some(&format!("feedback::{feedback:?}")),
-                ));
-                self.last_prediction = Some(prediction);
-                AuditTrace::feedback_only()
-            }
-            TeacherMode::TeacherOff => AuditTrace::teacher_off(),
+        if mode.feedback_visible_to_learner() {
+            self.pool.mark_feedback(format!("feedback::{feedback:?}"));
         }
+        if mode.memory_write_enabled() {
+            self.memory.write(MemoryEvent {
+                context: context.to_owned(),
+                state_id: state.id.clone(),
+                action,
+                feedback,
+            });
+            self.successor_memory.write(ExperienceFrame::new(
+                repeat_map_state_keys(context, state, action),
+                repeat_map_successor_keys(feedback),
+            ));
+            let current_keys = repeat_map_state_keys(context, state, action);
+            let required_keys = repeat_map_required_keys(context, state, action);
+            let prediction = self.successor_memory.predict_cstar_with_required_keys(
+                &current_keys,
+                &required_keys,
+                PredictionConfig::default(),
+            );
+            self.last_consequence = Some(ActionConsequenceEvaluator::evaluate(&prediction));
+            self.last_feeling = Some(CognitiveFeelingFactory::from_prediction(
+                &prediction,
+                Some(&format!("feedback::{feedback:?}")),
+            ));
+            self.last_prediction = Some(prediction);
+        }
+        AuditTrace::for_mode(mode)
     }
 
     pub fn export_skill_package(&self, skill_id: impl Into<String>) -> SkillPackage {
@@ -272,7 +282,11 @@ pub fn run_phase(
     let mut traces = Vec::with_capacity(world.states().len());
 
     for state in world.states() {
-        let selected = learner.select_action(world.context(), state);
+        let selected = if mode.answer_visible_to_learner() {
+            world.teacher_action(state)
+        } else {
+            learner.select_action(world.context(), state)
+        };
         let feedback = world.commit_action(state, selected);
         if feedback == Feedback::Reward {
             correct += 1;

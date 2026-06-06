@@ -56,18 +56,15 @@ impl Participant for ApStyleParticipant {
         feedback: Feedback,
         mode: TeacherMode,
     ) -> AuditTrace {
-        match mode {
-            TeacherMode::FeedbackOnly => {
-                self.memory.push(FeedbackMemoryRow {
-                    context: context.to_owned(),
-                    state_id: state.id.clone(),
-                    action,
-                    feedback,
-                });
-                AuditTrace::feedback_only()
-            }
-            TeacherMode::TeacherOff => AuditTrace::teacher_off(),
+        if mode.memory_write_enabled() {
+            self.memory.push(FeedbackMemoryRow {
+                context: context.to_owned(),
+                state_id: state.id.clone(),
+                action,
+                feedback,
+            });
         }
+        AuditTrace::for_mode(mode)
     }
 
     fn memory_len(&self) -> usize {
@@ -150,14 +147,9 @@ impl Participant for FixedHeuristicParticipant {
         _feedback: Feedback,
         mode: TeacherMode,
     ) -> AuditTrace {
-        match mode {
-            TeacherMode::FeedbackOnly => AuditTrace {
-                feedback_visible_to_learner: true,
-                memory_write_enabled: false,
-                examiner_private_scoring: true,
-                answer_visible_to_learner: false,
-            },
-            TeacherMode::TeacherOff => AuditTrace::teacher_off(),
+        AuditTrace {
+            memory_write_enabled: false,
+            ..AuditTrace::for_mode(mode)
         }
     }
 

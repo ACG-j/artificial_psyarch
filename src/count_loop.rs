@@ -104,11 +104,11 @@ impl CountLoopLearner {
     }
 
     pub fn select_action_for_mode(&self, state: &CountState, mode: TeacherMode) -> CountAction {
-        match mode {
-            TeacherMode::FeedbackOnly => self
-                .first_untried_action(state)
-                .unwrap_or_else(|| self.best_scored_action(state)),
-            TeacherMode::TeacherOff => self.best_scored_action(state),
+        if mode.exploration_enabled() {
+            self.first_untried_action(state)
+                .unwrap_or_else(|| self.best_scored_action(state))
+        } else {
+            self.best_scored_action(state)
         }
     }
 
@@ -119,21 +119,18 @@ impl CountLoopLearner {
         feedback: Feedback,
         mode: TeacherMode,
     ) -> AuditTrace {
-        match mode {
-            TeacherMode::FeedbackOnly => {
-                *self
-                    .state_action_attempts
-                    .entry(StateAction::new(state, action))
-                    .or_default() += 1;
-                *self
-                    .delta_action_scores
-                    .entry(DeltaAction::new(state.delta_sign(), action))
-                    .or_default() += feedback.score();
-                self.memory_rows += 1;
-                AuditTrace::feedback_only()
-            }
-            TeacherMode::TeacherOff => AuditTrace::teacher_off(),
+        if mode.memory_write_enabled() {
+            *self
+                .state_action_attempts
+                .entry(StateAction::new(state, action))
+                .or_default() += 1;
+            *self
+                .delta_action_scores
+                .entry(DeltaAction::new(state.delta_sign(), action))
+                .or_default() += feedback.score();
+            self.memory_rows += 1;
         }
+        AuditTrace::for_mode(mode)
     }
 
     pub fn score_action(&self, state: &CountState, action: CountAction) -> i32 {
