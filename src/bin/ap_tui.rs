@@ -5,7 +5,9 @@ use artificial_psyarch::experiments::local_runner::{
     ExperimentRunConfig, run_all_experiment_records,
 };
 use artificial_psyarch::learning::{
-    ArtifactKind, ArtifactRef, FeedbackPolicy, LearningInput, LearningMaterial, LearningSource,
+    AgentLearningRequest, ArtifactKind, ArtifactRef, FeedbackPolicy, LearningInput,
+    LearningMaterial, LearningSource, Lesson, LessonRunReport, LessonRunner, LlmBridge,
+    PlannedLesson, read_learning_request, write_lesson_bundle,
 };
 use ratatui::backend::TermwizBackend;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
@@ -62,7 +64,8 @@ struct AppState {
     focus: FocusPane,
     input: String,
     chat: Vec<String>,
-    queue: Vec<LearningInput>,
+    queue: Vec<Lesson>,
+    reports: Vec<LessonRunReport>,
     trace: Vec<String>,
     artifacts: Vec<ArtifactRef>,
     summary: String,
@@ -76,9 +79,10 @@ impl AppState {
             input: String::new(),
             chat: vec![
                 "AP TUI learning console".to_owned(),
-                "Enter: enqueue user lesson | l: llm lesson | r: run local records | Tab: focus | q: quit".to_owned(),
+                "Enter: queue user | l: llm | i: import | x: run queue | e: export | r: records | Tab: focus | q: quit".to_owned(),
             ],
             queue: Vec::new(),
+            reports: Vec::new(),
             trace: vec!["teacher-off phases are audited for no feedback and no memory writes".to_owned()],
             artifacts: vec![
                 ArtifactRef::new("artifact-text-0", ArtifactKind::Text, "inline://chat"),
@@ -102,7 +106,8 @@ impl AppState {
     fn handle_key(&mut self, key: KeyCode) {
         match AppCommand::from_key(key, self.input.is_empty()) {
             command if self.apply_session_command(command) => {}
-            command if self.apply_learning_command(command) => {}
+            command if self.apply_queue_command(command) => {}
+            command if self.apply_action_command(command) => {}
             command => self.apply_edit_command(command),
         }
     }
@@ -116,10 +121,20 @@ impl AppState {
         true
     }
 
-    fn apply_learning_command(&mut self, command: AppCommand) -> bool {
+    fn apply_queue_command(&mut self, command: AppCommand) -> bool {
         match command {
             AppCommand::QueueUserLesson => self.enqueue_user_lesson(),
             AppCommand::QueueLlmLesson => self.enqueue_llm_lesson(),
+            AppCommand::ImportAgentRequest => self.import_agent_request(),
+            _ => return false,
+        }
+        true
+    }
+
+    fn apply_action_command(&mut self, command: AppCommand) -> bool {
+        match command {
+            AppCommand::RunQueuedLessons => self.run_queued_lessons(),
+            AppCommand::ExportLastReport => self.export_last_report(),
             AppCommand::RunLocalRecords => self.run_local_records(),
             _ => return false,
         }
@@ -141,14 +156,9 @@ impl AppState {
             return;
         }
         let goal = self.input.trim().to_owned();
-        let input = LearningInput::new(
-            LearningSource::User,
-            LearningMaterial::text(goal.clone()),
-            goal.clone(),
-            TeacherMode::FeedbackOnly,
-            FeedbackPolicy::UserScored,
-        );
-        self.queue.push(input);
+        let request =
+            AgentLearningRequest::user_text(format!("tui-{}", self.queue.len()), goal.clone());
+        self.queue_response(PlannedLesson.plan_lesson(request));
         self.chat.push(format!("user lesson queued: {goal}"));
         self.trace
             .push("queued user-scored feedback-only lesson".to_owned());
@@ -168,10 +178,52 @@ impl AppState {
             TeacherMode::FeedbackOnly,
             FeedbackPolicy::LlmScored,
         );
-        self.queue.push(input);
+        self.queue
+            .push(input.into_lesson(format!("llm-{}", self.queue.len())));
         self.chat.push("llm lesson adapter queued".to_owned());
         self.trace
             .push("LLM role: curriculum/feedback helper, not teacher-off answer path".to_owned());
+    }
+
+    fn import_agent_request(&mut self) {
+        match read_learning_request("target/ap-learning-request.json") {
+            Ok(request) => self.queue_response(PlannedLesson.plan_lesson(request)),
+            Err(error) => self.trace.push(format!("agent import failed: {error}")),
+        }
+    }
+
+    fn queue_response(&mut self, response: artificial_psyarch::learning::AgentLearningResponse) {
+        self.trace.push(format!(
+            "planned lesson from request {}",
+            response.request_id
+        ));
+        self.artifacts.extend(response.artifacts);
+        self.queue.push(response.lesson);
+    }
+
+    fn run_queued_lessons(&mut self) {
+        let runner = LessonRunner::new("interactive");
+        let reports: Vec<_> = self.queue.iter().map(|lesson| runner.run(lesson)).collect();
+        self.chat
+            .push(format!("ran {} queued lesson(s)", reports.len()));
+        self.trace.extend(reports.iter().map(report_summary));
+        self.reports.extend(reports);
+    }
+
+    fn export_last_report(&mut self) {
+        match self.reports.last().cloned() {
+            Some(report) => self.write_last_report(report),
+            None => self.trace.push("no lesson report to export".to_owned()),
+        }
+    }
+
+    fn write_last_report(&mut self, report: LessonRunReport) {
+        match write_lesson_bundle("target/ap-tui-last-run.json", &report) {
+            Ok(()) => self
+                .trace
+                .push("exported target/ap-tui-last-run.json".to_owned()),
+            Err(error) => self.trace.push(format!("export failed: {error}")),
+        }
     }
 
     fn run_local_records(&mut self) {
@@ -188,6 +240,16 @@ impl AppState {
     }
 }
 
+fn report_summary(report: &LessonRunReport) -> String {
+    format!(
+        "{} train={:.2} holdout={:.2} status={:?}",
+        report.lesson_id,
+        report.skill_report.train_accuracy(),
+        report.skill_report.holdout_accuracy(),
+        report.skill_report.status
+    )
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AppCommand {
     Quit,
@@ -195,6 +257,9 @@ enum AppCommand {
     QueueUserLesson,
     Backspace,
     QueueLlmLesson,
+    ImportAgentRequest,
+    RunQueuedLessons,
+    ExportLastReport,
     RunLocalRecords,
     Insert(char),
     Ignore,
@@ -210,12 +275,25 @@ impl AppCommand {
     }
 
     fn empty_input_command(key: KeyCode) -> Self {
-        match key {
-            KeyCode::Char('q') => Self::Quit,
-            KeyCode::Char('l') => Self::QueueLlmLesson,
-            KeyCode::Char('r') => Self::RunLocalRecords,
-            _ => Self::editing_command(key),
+        if let Some(command) = Self::empty_queue_command(key) {
+            return command;
         }
+        if let Some(command) = Self::empty_action_command(key) {
+            return command;
+        }
+        Self::editing_command(key)
+    }
+
+    fn empty_queue_command(key: KeyCode) -> Option<Self> {
+        match key {
+            KeyCode::Char('l') => Some(Self::QueueLlmLesson),
+            KeyCode::Char('i') => Some(Self::ImportAgentRequest),
+            _ => None,
+        }
+    }
+
+    fn empty_action_command(key: KeyCode) -> Option<Self> {
+        command_for_char(key, &EMPTY_ACTION_COMMANDS)
     }
 
     fn editing_command(key: KeyCode) -> Self {
@@ -241,6 +319,23 @@ impl AppCommand {
         }
     }
 }
+
+fn command_for_char(key: KeyCode, commands: &[(char, AppCommand)]) -> Option<AppCommand> {
+    let KeyCode::Char(c) = key else {
+        return None;
+    };
+    commands
+        .iter()
+        .find(|(key, _)| *key == c)
+        .map(|(_, command)| *command)
+}
+
+const EMPTY_ACTION_COMMANDS: [(char, AppCommand); 4] = [
+    ('q', AppCommand::Quit),
+    ('x', AppCommand::RunQueuedLessons),
+    ('e', AppCommand::ExportLastReport),
+    ('r', AppCommand::RunLocalRecords),
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FocusPane {
@@ -349,10 +444,9 @@ fn render_state(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
             Span::raw(app.focus.title()),
         ]),
         Line::from(format!("queued lessons: {}", app.queue.len())),
+        Line::from(format!("lesson reports: {}", app.reports.len())),
         Line::from(format!("summary: {}", app.summary)),
-        Line::from(
-            "learning path: material -> lesson -> attempt -> feedback -> memory -> teacher-off",
-        ),
+        Line::from("agent bridge: JSON request -> planned lesson -> runner -> report"),
         Line::from("media outputs: text now, image/audio artifact refs reserved"),
     ];
     frame.render_widget(
