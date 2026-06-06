@@ -1,0 +1,12 @@
+[package]
+name = "artificial_psyarch"
+version = "0.1.0"
+edition = "2024"
+description = "Clean-room Rust AP-Core minimal prototype inspired by the APV2.1 paper."
+license = "GPL-3.0"
+
+[lib]
+name = "artificial_psyarch"
+path = "src/lib.rs"
+
+[dependencies]

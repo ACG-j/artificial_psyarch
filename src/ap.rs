@@ -1,0 +1,170 @@
+use std::collections::HashMap;
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum AtomKind {
+    Observation,
+    Action,
+    Feedback,
+    Feeling,
+    Control,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct StateAtom {
+    pub key: String,
+    pub kind: AtomKind,
+    pub real_energy: f32,
+    pub virtual_energy: f32,
+    pub cognitive_pressure: f32,
+}
+
+impl StateAtom {
+    pub fn new(key: impl Into<String>, kind: AtomKind) -> Self {
+        Self {
+            key: key.into(),
+            kind,
+            real_energy: 1.0,
+            virtual_energy: 0.0,
+            cognitive_pressure: 0.0,
+        }
+    }
+
+    pub fn predicted(mut self, strength: f32) -> Self {
+        self.virtual_energy = strength;
+        self
+    }
+}
+
+#[derive(Debug, Default, Clone)]
+pub struct DualEnergyStatePool {
+    atoms: HashMap<String, StateAtom>,
+}
+
+impl DualEnergyStatePool {
+    pub fn upsert(&mut self, atom: StateAtom) {
+        self.atoms.insert(atom.key.clone(), atom);
+    }
+
+    pub fn observe(&mut self, key: impl Into<String>) {
+        self.upsert(StateAtom::new(key, AtomKind::Observation));
+    }
+
+    pub fn mark_action(&mut self, key: impl Into<String>) {
+        self.upsert(StateAtom::new(key, AtomKind::Action));
+    }
+
+    pub fn mark_feedback(&mut self, key: impl Into<String>) {
+        self.upsert(StateAtom::new(key, AtomKind::Feedback));
+    }
+
+    pub fn predict(&mut self, key: impl Into<String>, strength: f32) {
+        self.upsert(StateAtom::new(key, AtomKind::Feeling).predicted(strength));
+    }
+
+    pub fn get(&self, key: &str) -> Option<&StateAtom> {
+        self.atoms.get(key)
+    }
+
+    pub fn clear_tick(&mut self) {
+        self.atoms.clear();
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Feedback {
+    Reward,
+    Punishment,
+}
+
+impl Feedback {
+    pub fn score(self) -> i32 {
+        match self {
+            Self::Reward => 1,
+            Self::Punishment => -1,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MemoryEvent<A> {
+    pub context: String,
+    pub state_id: String,
+    pub action: A,
+    pub feedback: Feedback,
+}
+
+#[derive(Debug, Clone)]
+pub struct MemoryStore<A> {
+    events: Vec<MemoryEvent<A>>,
+}
+
+impl<A> Default for MemoryStore<A> {
+    fn default() -> Self {
+        Self { events: Vec::new() }
+    }
+}
+
+impl<A> MemoryStore<A>
+where
+    A: Copy + Eq,
+{
+    pub fn write(&mut self, event: MemoryEvent<A>) {
+        self.events.push(event);
+    }
+
+    pub fn events(&self) -> &[MemoryEvent<A>] {
+        &self.events
+    }
+
+    pub fn score_action(&self, context: &str, state_id: &str, action: A) -> i32 {
+        self.events
+            .iter()
+            .filter(|event| {
+                event.context == context && event.state_id == state_id && event.action == action
+            })
+            .map(|event| event.feedback.score())
+            .sum()
+    }
+
+    pub fn best_action(&self, context: &str, state_id: &str, actions: &[A]) -> A {
+        actions
+            .iter()
+            .copied()
+            .max_by_key(|action| self.score_action(context, state_id, *action))
+            .expect("policy requires at least one action")
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TeacherMode {
+    FeedbackOnly,
+    TeacherOff,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct AuditTrace {
+    pub feedback_visible_to_learner: bool,
+    pub memory_write_enabled: bool,
+    pub examiner_private_scoring: bool,
+    pub answer_visible_to_learner: bool,
+}
+
+impl AuditTrace {
+    pub fn feedback_only() -> Self {
+        Self {
+            feedback_visible_to_learner: true,
+            memory_write_enabled: true,
+            examiner_private_scoring: true,
+            answer_visible_to_learner: false,
+        }
+    }
+
+    pub fn teacher_off() -> Self {
+        Self {
+            feedback_visible_to_learner: false,
+            memory_write_enabled: false,
+            examiner_private_scoring: true,
+            answer_visible_to_learner: false,
+        }
+    }
+}

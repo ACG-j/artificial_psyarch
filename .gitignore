@@ -1,0 +1,7 @@
+paper
+others
+
+/.*
+!/.gitignore
+
+target
