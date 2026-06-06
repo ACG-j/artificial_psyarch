@@ -1,6 +1,6 @@
 use artificial_psyarch::ap::{Feedback, TeacherMode};
 use artificial_psyarch::learning::{
-    AgentLearningRequest, ArtifactKind, ArtifactRef, FeedbackPolicy, LearningInput,
+    AgentLearningRequest, ArtifactKind, ArtifactRef, FeedbackPolicy, LearnableAgent, LearningInput,
     LearningMaterial, LearningSource, LessonRunner, LessonTask, LlmBridge, MaterialStimulus,
     MediaOutput, PlannedLesson, SkillReport, SkillReportStatus, read_learning_request,
     write_lesson_bundle,
@@ -86,7 +86,13 @@ fn artifact_refs_cover_image_and_audio_outputs() {
 
 #[test]
 fn external_agent_request_plans_and_runs_lesson() {
+    let task = LessonTask::new(
+        "agent-task-0",
+        MaterialStimulus::Text("red circle".to_owned()),
+    )
+    .with_expected_action("ClassifyRedCircle");
     let mut request = AgentLearningRequest::user_text("agent-0", "learn text observation");
+    request.material = LearningMaterial::TaskSet(vec![task]);
     request.desired_outputs.push(MediaOutput::Trace);
 
     let response = PlannedLesson.plan_lesson(request);
@@ -96,6 +102,102 @@ fn external_agent_request_plans_and_runs_lesson() {
     assert_eq!(response.lesson.task_count(), 1);
     assert_eq!(report.train_attempts.len(), 1);
     assert_eq!(report.holdout_attempts.len(), 1);
+    assert_eq!(report.skill_report.holdout_accuracy(), 1.0);
+    assert_eq!(report.holdout_attempts[0].response, "ClassifyRedCircle");
+}
+
+#[test]
+fn lesson_runner_uses_persistent_agent_memory_for_holdout() {
+    let lesson = LearningInput::new(
+        LearningSource::User,
+        LearningMaterial::TaskSet(vec![
+            LessonTask::new("shape-0", MaterialStimulus::Text("red circle".to_owned()))
+                .with_expected_action("ClassifyRedCircle"),
+        ]),
+        "learn shape classification",
+        TeacherMode::FeedbackOnly,
+        FeedbackPolicy::AutomaticExaminer,
+    )
+    .into_lesson("lesson-shape");
+    let mut agent = LearnableAgent::new("agent");
+    let runner = LessonRunner::new("agent");
+
+    let report = runner.run_with_agent(&mut agent, &lesson);
+
+    assert_eq!(report.train_attempts[0].response, "ClassifyRedCircle");
+    assert_eq!(report.holdout_attempts[0].response, "ClassifyRedCircle");
+    assert_eq!(agent.memory_rows(), 1);
+    assert_eq!(report.skill_report.holdout_accuracy(), 1.0);
+    assert_eq!(
+        report.skill_report.artifacts[0].kind,
+        ArtifactKind::SkillPackage
+    );
+}
+
+#[test]
+fn teacher_off_lesson_does_not_train_agent_memory() {
+    let lesson = LearningInput::new(
+        LearningSource::User,
+        LearningMaterial::TaskSet(vec![
+            LessonTask::new("shape-0", MaterialStimulus::Text("red circle".to_owned()))
+                .with_expected_action("ClassifyRedCircle"),
+        ]),
+        "probe only",
+        TeacherMode::TeacherOff,
+        FeedbackPolicy::NoFeedback,
+    )
+    .into_lesson("lesson-probe");
+    let mut agent = LearnableAgent::new("agent");
+    let runner = LessonRunner::new("agent");
+
+    let report = runner.run_with_agent(&mut agent, &lesson);
+
+    assert_eq!(agent.memory_rows(), 0);
+    assert_eq!(report.train_attempts[0].response, "ObserveText");
+    assert_eq!(report.holdout_attempts[0].response, "ObserveText");
+    assert_eq!(report.skill_report.holdout_accuracy(), 0.0);
+}
+
+#[test]
+fn trained_agent_can_answer_later_teacher_off_probe() {
+    let train_lesson = LearningInput::new(
+        LearningSource::User,
+        LearningMaterial::TaskSet(vec![
+            LessonTask::new(
+                "shape-train",
+                MaterialStimulus::Text("red circle".to_owned()),
+            )
+            .with_expected_action("ClassifyRedCircle"),
+        ]),
+        "train shape",
+        TeacherMode::FeedbackOnly,
+        FeedbackPolicy::AutomaticExaminer,
+    )
+    .into_lesson("lesson-train");
+    let probe_lesson = LearningInput::new(
+        LearningSource::User,
+        LearningMaterial::TaskSet(vec![
+            LessonTask::new(
+                "shape-probe",
+                MaterialStimulus::Text("red circle".to_owned()),
+            )
+            .with_expected_action("ClassifyRedCircle"),
+        ]),
+        "probe shape",
+        TeacherMode::TeacherOff,
+        FeedbackPolicy::NoFeedback,
+    )
+    .into_lesson("lesson-probe");
+    let mut agent = LearnableAgent::new("agent");
+    let runner = LessonRunner::new("agent");
+
+    runner.run_with_agent(&mut agent, &train_lesson);
+    let memory_after_train = agent.memory_rows();
+    let report = runner.run_with_agent(&mut agent, &probe_lesson);
+
+    assert_eq!(report.train_attempts[0].response, "ClassifyRedCircle");
+    assert_eq!(report.holdout_attempts[0].response, "ClassifyRedCircle");
+    assert_eq!(agent.memory_rows(), memory_after_train);
     assert_eq!(report.skill_report.holdout_accuracy(), 1.0);
 }
 

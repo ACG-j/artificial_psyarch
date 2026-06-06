@@ -1,7 +1,7 @@
 use crate::ap::TeacherMode;
 use crate::experiments::local_runner::{ExperimentRunConfig, run_all_experiment_records};
 use crate::learning::{
-    AgentLearningRequest, ArtifactKind, ArtifactRef, FeedbackPolicy, LearningInput,
+    AgentLearningRequest, ArtifactKind, ArtifactRef, FeedbackPolicy, LearnableAgent, LearningInput,
     LearningMaterial, LearningSource, Lesson, LessonRunReport, LessonRunner, LlmBridge,
     PlannedLesson, read_learning_request, write_lesson_bundle,
 };
@@ -33,6 +33,7 @@ pub struct AppState {
     pub artifacts: Vec<ArtifactRef>,
     pub summary: String,
     pub input_filter: InputFilter,
+    pub learning_agent: LearnableAgent,
     pub should_quit: bool,
 }
 
@@ -55,6 +56,7 @@ impl AppState {
             ],
             summary: "No experiment run yet".to_owned(),
             input_filter: InputFilter::default(),
+            learning_agent: LearnableAgent::new("interactive"),
             should_quit: false,
         }
     }
@@ -186,11 +188,24 @@ impl AppState {
 
     fn run_queued_lessons(&mut self) {
         let runner = LessonRunner::new("interactive");
-        let reports: Vec<_> = self.queue.iter().map(|lesson| runner.run(lesson)).collect();
+        let reports: Vec<_> = self
+            .queue
+            .iter()
+            .map(|lesson| runner.run_with_agent(&mut self.learning_agent, lesson))
+            .collect();
         self.chat
             .push(format!("ran {} queued lesson(s)", reports.len()));
+        self.extend_report_artifacts(&reports);
         self.trace.extend(reports.iter().map(report_summary));
         self.reports.extend(reports);
+    }
+
+    fn extend_report_artifacts(&mut self, reports: &[LessonRunReport]) {
+        self.artifacts.extend(
+            reports
+                .iter()
+                .flat_map(|report| report.skill_report.artifacts.iter().cloned()),
+        );
     }
 
     fn export_last_report(&mut self) {

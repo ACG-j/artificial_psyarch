@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::core::ap::{Feedback, TeacherMode};
-use crate::learning::model::{Lesson, LessonAttempt, MaterialStimulus, SkillReport};
+use crate::learning::agent::LearnableAgent;
+use crate::learning::model::{Lesson, LessonAttempt, SkillReport};
 use crate::skill_registry::SkillBoundary;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -25,9 +26,19 @@ impl LessonRunner {
     }
 
     pub fn run(&self, lesson: &Lesson) -> LessonRunReport {
-        let train_attempts = run_attempts(lesson, lesson.teacher_mode);
-        let holdout_attempts = run_attempts(lesson, TeacherMode::TeacherOff);
-        let skill_report = self.skill_report(lesson, &train_attempts, &holdout_attempts);
+        let mut agent = LearnableAgent::new(self.domain.clone());
+        self.run_with_agent(&mut agent, lesson)
+    }
+
+    pub fn run_with_agent(&self, agent: &mut LearnableAgent, lesson: &Lesson) -> LessonRunReport {
+        if lesson.is_trainable() {
+            agent.prepare_lesson(lesson);
+        }
+        let train_attempts = run_attempts(agent, lesson, lesson.teacher_mode);
+        let memory_before_holdout = agent.memory_rows();
+        let holdout_attempts = run_attempts(agent, lesson, TeacherMode::TeacherOff);
+        debug_assert_eq!(agent.memory_rows(), memory_before_holdout);
+        let skill_report = self.skill_report(agent, lesson, &train_attempts, &holdout_attempts);
         LessonRunReport {
             lesson_id: lesson.lesson_id.clone(),
             train_attempts,
@@ -38,6 +49,7 @@ impl LessonRunner {
 
     fn skill_report(
         &self,
+        agent: &LearnableAgent,
         lesson: &Lesson,
         train_attempts: &[LessonAttempt],
         holdout_attempts: &[LessonAttempt],
@@ -49,43 +61,26 @@ impl LessonRunner {
         );
         record_feedback(&mut report, train_attempts, PhaseKind::Train);
         record_feedback(&mut report, holdout_attempts, PhaseKind::Holdout);
+        report.artifacts.push(agent.artifact_ref(&lesson.lesson_id));
         report.finalize()
     }
 }
 
-fn run_attempts(lesson: &Lesson, mode: TeacherMode) -> Vec<LessonAttempt> {
+fn run_attempts(
+    agent: &mut LearnableAgent,
+    lesson: &Lesson,
+    mode: TeacherMode,
+) -> Vec<LessonAttempt> {
     lesson
         .tasks
         .iter()
         .map(|task| {
-            let response = lesson_response(task.expected_action.as_deref(), &task.stimulus, mode);
+            let response = agent.respond(task, mode);
             let feedback = score_response(task.expected_action.as_deref(), &response);
+            agent.learn_from_feedback(lesson, task, &response, feedback, mode);
             LessonAttempt::new(task.task_id.clone(), response, Some(feedback), mode)
         })
         .collect()
-}
-
-fn lesson_response(
-    expected_action: Option<&str>,
-    stimulus: &MaterialStimulus,
-    mode: TeacherMode,
-) -> String {
-    if mode.answer_visible_to_learner() {
-        expected_action
-            .unwrap_or_else(|| stimulus_response(stimulus))
-            .to_owned()
-    } else {
-        stimulus_response(stimulus).to_owned()
-    }
-}
-
-fn stimulus_response(stimulus: &MaterialStimulus) -> &'static str {
-    match stimulus {
-        MaterialStimulus::Text(_) => "ObserveText",
-        MaterialStimulus::Json(_) => "ObserveJson",
-        MaterialStimulus::ImageRef(_) => "ObserveImage",
-        MaterialStimulus::AudioRef(_) => "ObserveAudio",
-    }
 }
 
 fn score_response(expected_action: Option<&str>, response: &str) -> Feedback {
