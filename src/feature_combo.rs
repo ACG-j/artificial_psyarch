@@ -276,18 +276,8 @@ impl StateAction {
 }
 
 fn expected_action(state: &ComboState) -> ComboAction {
-    let shape_scores = match state.shape {
-        "circle" => [2, 0, 0],
-        "square" => [0, 2, 0],
-        "triangle" => [0, 0, 2],
-        other => panic!("unknown shape {other}"),
-    };
-    let color_scores = match state.color {
-        "red" => [1, 0, 0],
-        "blue" => [0, 1, 0],
-        "green" => [0, 0, 1],
-        other => panic!("unknown color {other}"),
-    };
+    let shape_scores = shape_contribution(state.shape);
+    let color_scores = color_contribution(state.color);
 
     COMBO_ACTIONS
         .into_iter()
@@ -296,4 +286,22 @@ fn expected_action(state: &ComboState) -> ComboAction {
             shape_scores[index] + color_scores[index]
         })
         .expect("combo action set is non-empty")
+}
+
+fn shape_contribution(shape: &str) -> [i32; 3] {
+    match shape {
+        "circle" => [2, 0, 0],
+        "square" => [0, 2, 0],
+        "triangle" => [0, 0, 2],
+        other => panic!("unknown shape {other}"),
+    }
+}
+
+fn color_contribution(color: &str) -> [i32; 3] {
+    match color {
+        "red" => [1, 0, 0],
+        "blue" => [0, 1, 0],
+        "green" => [0, 0, 1],
+        other => panic!("unknown color {other}"),
+    }
 }
