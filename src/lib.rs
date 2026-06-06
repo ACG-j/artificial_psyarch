@@ -5,12 +5,15 @@
 //! dual-energy state pool, action-feedback memory, teacher-off evaluation, and
 //! skill reload.
 
-pub mod ap;
-pub mod ap_core;
-pub mod count_loop;
-pub mod feature_combo;
-pub mod math_slice;
-pub mod prediction;
+pub mod core;
+pub mod experiments;
 pub mod repeat_map;
-pub mod sensor_assoc;
-pub mod skill_registry;
+
+pub use core::ap;
+pub use core::prediction;
+pub use core::runner as ap_core;
+pub use core::skill_registry;
+pub use experiments::count_loop;
+pub use experiments::feature_combo;
+pub use experiments::math_slice;
+pub use experiments::sensor_assoc;

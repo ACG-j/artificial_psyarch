@@ -2,8 +2,10 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::ap::{AuditTrace, Feedback, TeacherMode};
-use crate::ap_core::{CoreLearner, CorePhaseResult, CoreWorld, run_core_phase, train_core_repeats};
+use crate::core::ap::{AuditTrace, Feedback, TeacherMode};
+use crate::core::runner::{
+    CoreLearner, CorePhaseResult, CoreWorld, run_core_phase, train_core_repeats,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum CountAction {
@@ -199,6 +201,10 @@ impl CoreLearner<CountLoopWorld> for CountLoopLearner {
         mode: TeacherMode,
     ) -> AuditTrace {
         self.receive_feedback(stimulus, response, feedback, mode)
+    }
+
+    fn memory_rows(&self) -> Option<usize> {
+        Some(self.memory_rows())
     }
 }
 

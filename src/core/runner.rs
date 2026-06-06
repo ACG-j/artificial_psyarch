@@ -1,4 +1,4 @@
-use crate::ap::{AuditTrace, Feedback, TeacherMode};
+use crate::core::ap::{AuditTrace, Feedback, TeacherMode};
 
 pub trait CoreWorld {
     type Stimulus;
@@ -22,6 +22,10 @@ pub trait CoreLearner<W: CoreWorld> {
         feedback: Feedback,
         mode: TeacherMode,
     ) -> AuditTrace;
+
+    fn memory_rows(&self) -> Option<usize> {
+        None
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

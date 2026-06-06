@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::ap::{AtomKind, DualEnergyStatePool, StateAtom};
+use crate::core::ap::{AtomKind, DualEnergyStatePool, StateAtom};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExperienceFrame {

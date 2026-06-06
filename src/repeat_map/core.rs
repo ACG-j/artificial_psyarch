@@ -1,11 +1,13 @@
 use std::collections::HashMap;
 
-use crate::ap::{AuditTrace, DualEnergyStatePool, Feedback, MemoryEvent, MemoryStore, TeacherMode};
-use crate::prediction::{
+use crate::core::ap::{
+    AuditTrace, DualEnergyStatePool, Feedback, MemoryEvent, MemoryStore, TeacherMode,
+};
+use crate::core::prediction::{
     ActionConsequence, ActionConsequenceEvaluator, CognitiveFeeling, CognitiveFeelingFactory,
     ExperienceFrame, PredictionConfig, PredictionPackage, SuccessorMemory,
 };
-use crate::skill_registry::{SkillBoundary, SkillEvidence, SkillManifest};
+use crate::core::skill_registry::{SkillBoundary, SkillEvidence, SkillManifest};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]

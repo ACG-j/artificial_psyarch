@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
-use crate::ap::{AuditTrace, Feedback};
+use crate::core::ap::{AuditTrace, Feedback};
 use crate::repeat_map::{Action, PublicState};
 
 #[derive(Debug, Serialize)]

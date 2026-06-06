@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::ap::{AuditTrace, Feedback, TeacherMode};
+use crate::core::ap::{AuditTrace, Feedback, TeacherMode};
 use crate::repeat_map::records::{EventTrace, ParticipantIdentity};
 use crate::repeat_map::{ACTIONS, Action, PublicState, RepeatMapLearner};
 

@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::ap::{Feedback, TeacherMode};
+use crate::core::ap::{Feedback, TeacherMode};
 use crate::repeat_map::participants::{
     ApStyleParticipant, FixedHeuristicParticipant, Participant, StrictCoreParticipant,
     local_participant_identity,
