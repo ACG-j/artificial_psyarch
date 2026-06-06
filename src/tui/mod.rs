@@ -1,4 +1,5 @@
 pub mod app;
+pub mod editor;
 pub mod input;
 pub mod render;
 
@@ -7,6 +8,7 @@ use std::time::Duration;
 use ratatui::Terminal;
 use ratatui::backend::TermwizBackend;
 use ratatui::termwiz::input::InputEvent;
+use ratatui::termwiz::surface::{Change, CursorShape};
 use ratatui::termwiz::terminal::Terminal as TermwizTerminal;
 
 use self::app::AppState;
@@ -15,9 +17,10 @@ use self::render::render;
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let backend = TermwizBackend::new()?;
     let mut terminal = Terminal::new(backend)?;
+    set_cursor_shape(&mut terminal, CursorShape::SteadyBar)?;
     let result = run_app(&mut terminal);
-    terminal.show_cursor()?;
-    result
+    let restore = restore_cursor(&mut terminal);
+    result.and(restore)
 }
 
 fn run_app(terminal: &mut Terminal<TermwizBackend>) -> Result<(), Box<dyn std::error::Error>> {
@@ -36,6 +39,7 @@ fn run_frame(
     terminal: &mut Terminal<TermwizBackend>,
     app: &mut AppState,
 ) -> Result<bool, Box<dyn std::error::Error>> {
+    terminal.autoresize()?;
     terminal.draw(|frame| render(frame, app))?;
     let input = poll_input(terminal)?;
     should_stop(terminal, app, input)
@@ -64,7 +68,7 @@ fn handle_terminal_event(
         resize_terminal(terminal, cols, rows)?;
         app.handle_resize();
     } else {
-        app.handle_input(input);
+        app.handle_input(input, input_width(terminal)?);
     }
     Ok(())
 }
@@ -87,4 +91,27 @@ fn poll_input(
         .buffered_terminal_mut()
         .terminal()
         .poll_input(Some(Duration::from_millis(200)))?)
+}
+
+fn input_width(terminal: &Terminal<TermwizBackend>) -> Result<usize, Box<dyn std::error::Error>> {
+    let size = terminal.size()?;
+    Ok(size.width.saturating_sub(2).max(1) as usize)
+}
+
+fn restore_cursor(
+    terminal: &mut Terminal<TermwizBackend>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    set_cursor_shape(terminal, CursorShape::Default)?;
+    terminal.show_cursor()?;
+    Ok(())
+}
+
+fn set_cursor_shape(
+    terminal: &mut Terminal<TermwizBackend>,
+    shape: CursorShape,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let buffered = terminal.backend_mut().buffered_terminal_mut();
+    buffered.add_change(Change::CursorShape(shape));
+    buffered.flush()?;
+    Ok(())
 }

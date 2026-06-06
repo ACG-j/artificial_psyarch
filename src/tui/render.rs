@@ -5,9 +5,10 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, List, ListItem, Paragraph, Wrap};
 
 use super::app::{AppState, FocusPane};
+use super::editor::TextInput;
 
 pub fn render(frame: &mut Frame<'_>, app: &AppState) {
-    let layout = AppLayout::new(frame.area());
+    let layout = AppLayout::new(frame.area(), app);
 
     render_chat(frame, layout.chat, app);
     render_queue(frame, layout.queue, app);
@@ -29,12 +30,13 @@ struct AppLayout {
 }
 
 impl AppLayout {
-    fn new(area: Rect) -> Self {
+    fn new(area: Rect, app: &AppState) -> Self {
+        let input_height = input_box_height(area, &app.input);
         let root = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
                 Constraint::Min(8),
-                Constraint::Length(3),
+                Constraint::Length(input_height),
                 Constraint::Length(1),
             ])
             .split(area);
@@ -48,6 +50,17 @@ impl AppLayout {
             status: root[2],
         }
     }
+}
+
+fn input_box_height(area: Rect, input: &TextInput) -> u16 {
+    let body_width = area.width.saturating_sub(2).max(1) as usize;
+    let lines = input.wrapped_line_count(body_width);
+    let capped_lines = lines.min(max_input_body_lines(area.height as usize));
+    capped_lines as u16 + 2
+}
+
+fn max_input_body_lines(height: usize) -> usize {
+    if height < 14 { 1 } else { 5.min(height / 4) }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -201,7 +214,7 @@ fn render_trace(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
 }
 
 fn render_input(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
-    let input = visible_input_text(&app.input);
+    let input = visible_input_text(app.input.text());
     frame.render_widget(
         Paragraph::new(input)
             .wrap(Wrap { trim: false })
@@ -229,27 +242,29 @@ fn render_status(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
     frame.render_widget(Paragraph::new(status).style(Color::DarkGray), area);
 }
 
-fn set_input_cursor(frame: &mut Frame<'_>, area: Rect, input: &str) {
+fn set_input_cursor(frame: &mut Frame<'_>, area: Rect, input: &TextInput) {
     let inner = area.inner(Margin::new(1, 1));
-    if inner.is_empty() {
+    if inner.is_empty() || input.is_empty() {
         return;
     }
-    let cursor = input_cursor_position(inner, input);
+    let Some(cursor) = input_cursor_position(inner, input) else {
+        return;
+    };
     frame.set_cursor_position((cursor.x, cursor.y));
 }
 
-fn input_cursor_position(area: Rect, input: &str) -> Rect {
+fn input_cursor_position(area: Rect, input: &TextInput) -> Option<Rect> {
     let width = area.width.max(1) as usize;
-    let char_count = input.chars().count();
-    let col = (char_count % width) as u16;
-    let row = (char_count / width) as u16;
-    Rect::new(
+    let cursor = input.wrapped_cursor(width)?;
+    let col = cursor.col as u16;
+    let row = cursor.row as u16;
+    Some(Rect::new(
         area.x.saturating_add(col),
         area.y
             .saturating_add(row.min(area.height.saturating_sub(1))),
         1,
         1,
-    )
+    ))
 }
 
 fn block(pane: FocusPane, focus: FocusPane) -> Block<'static> {
@@ -278,9 +293,31 @@ mod tests {
     }
 
     #[test]
+    fn input_box_height_grows_with_wrapped_text() {
+        let mut input = TextInput::default();
+        input.insert_str("abcdefghijkl");
+        assert_eq!(input_box_height(Rect::new(0, 0, 6, 20), &input), 6);
+    }
+
+    #[test]
     fn cursor_wraps_inside_input_area() {
-        let cursor = input_cursor_position(Rect::new(10, 5, 4, 1), "abcdef");
+        let mut input = TextInput::default();
+        input.insert_str("abcdef");
+        let cursor = input_cursor_position(Rect::new(10, 5, 4, 1), &input).unwrap();
         assert_eq!(cursor.x, 12);
         assert_eq!(cursor.y, 5);
+    }
+
+    #[test]
+    fn cursor_uses_chinese_display_width() {
+        let mut input = TextInput::default();
+        input.insert_str("你好");
+        let cursor = input_cursor_position(Rect::new(10, 5, 10, 1), &input).unwrap();
+        assert_eq!(cursor.x, 14);
+    }
+
+    #[test]
+    fn empty_input_hides_cursor() {
+        assert!(input_cursor_position(Rect::new(10, 5, 4, 1), &TextInput::default()).is_none());
     }
 }

@@ -7,12 +7,25 @@ use crate::learning::{
 };
 use ratatui::termwiz::input::InputEvent;
 
+use super::editor::TextInput;
 use super::input::{AppCommand, InputFilter};
+
+type CursorAction = fn(&mut TextInput, usize);
+
+const CURSOR_COMMANDS: [(AppCommand, CursorAction); 7] = [
+    (AppCommand::Delete, delete_input),
+    (AppCommand::MoveLeft, move_input_left),
+    (AppCommand::MoveRight, move_input_right),
+    (AppCommand::MoveUp, move_input_up),
+    (AppCommand::MoveDown, move_input_down),
+    (AppCommand::MoveHome, move_input_home),
+    (AppCommand::MoveEnd, move_input_end),
+];
 
 #[derive(Debug, Clone)]
 pub struct AppState {
     pub focus: FocusPane,
-    pub input: String,
+    pub input: TextInput,
     pub chat: Vec<String>,
     pub queue: Vec<Lesson>,
     pub reports: Vec<LessonRunReport>,
@@ -27,7 +40,7 @@ impl AppState {
     pub fn new() -> Self {
         Self {
             focus: FocusPane::Chat,
-            input: String::new(),
+            input: TextInput::default(),
             chat: vec![
                 "AP TUI learning console".to_owned(),
                 "Enter: queue typed lesson | Ctrl-L: llm | Ctrl-O: import | Ctrl-X: run | Ctrl-E: export | Ctrl-R: records | Tab: focus | Ctrl-Q/C: quit".to_owned(),
@@ -46,9 +59,9 @@ impl AppState {
         }
     }
 
-    pub fn handle_input(&mut self, input: InputEvent) {
+    pub fn handle_input(&mut self, input: InputEvent, input_width: usize) {
         match input {
-            InputEvent::Key(event) => self.handle_command(AppCommand::from_key(event)),
+            InputEvent::Key(event) => self.handle_command(AppCommand::from_key(event), input_width),
             InputEvent::Paste(text) => self.input_filter.push_paste(&mut self.input, &text),
             InputEvent::Resized { .. } => self.handle_resize(),
             _ => {}
@@ -59,12 +72,12 @@ impl AppState {
         self.trace.push("terminal resized".to_owned());
     }
 
-    fn handle_command(&mut self, command: AppCommand) {
+    fn handle_command(&mut self, command: AppCommand, input_width: usize) {
         match command {
             command if self.apply_session_command(command) => {}
             command if self.apply_queue_command(command) => {}
             command if self.apply_action_command(command) => {}
-            command => self.apply_edit_command(command),
+            command => self.apply_edit_command(command, input_width),
         }
     }
 
@@ -97,7 +110,21 @@ impl AppState {
         true
     }
 
-    fn apply_edit_command(&mut self, command: AppCommand) {
+    fn apply_edit_command(&mut self, command: AppCommand, input_width: usize) {
+        if self.apply_cursor_command(command, input_width) {
+            return;
+        }
+        self.apply_text_command(command);
+    }
+
+    fn apply_cursor_command(&mut self, command: AppCommand, input_width: usize) -> bool {
+        cursor_action(command).is_some_and(|action| {
+            action(&mut self.input, input_width);
+            true
+        })
+    }
+
+    fn apply_text_command(&mut self, command: AppCommand) {
         match command {
             AppCommand::Backspace => self.input_filter.backspace(&mut self.input),
             AppCommand::Insert(c) => self.input_filter.push_key_char(&mut self.input, c),
@@ -108,10 +135,10 @@ impl AppState {
 
     fn enqueue_user_lesson(&mut self) {
         self.input_filter.flush_pending_text(&mut self.input);
-        if self.input.trim().is_empty() {
+        let goal = self.input.text().trim().to_owned();
+        if goal.is_empty() {
             return;
         }
-        let goal = self.input.trim().to_owned();
         let request =
             AgentLearningRequest::user_text(format!("tui-{}", self.queue.len()), goal.clone());
         self.queue_response(PlannedLesson.plan_lesson(request));
@@ -194,6 +221,41 @@ impl AppState {
         self.chat.push("local AP-Core records refreshed".to_owned());
         self.trace.push(self.summary.clone());
     }
+}
+
+fn cursor_action(command: AppCommand) -> Option<CursorAction> {
+    CURSOR_COMMANDS
+        .iter()
+        .find(|(candidate, _)| *candidate == command)
+        .map(|(_, action)| *action)
+}
+
+fn delete_input(input: &mut TextInput, _width: usize) {
+    input.delete();
+}
+
+fn move_input_left(input: &mut TextInput, _width: usize) {
+    input.move_left();
+}
+
+fn move_input_right(input: &mut TextInput, _width: usize) {
+    input.move_right();
+}
+
+fn move_input_up(input: &mut TextInput, width: usize) {
+    input.move_up(width);
+}
+
+fn move_input_down(input: &mut TextInput, width: usize) {
+    input.move_down(width);
+}
+
+fn move_input_home(input: &mut TextInput, _width: usize) {
+    input.move_home();
+}
+
+fn move_input_end(input: &mut TextInput, _width: usize) {
+    input.move_end();
 }
 
 impl Default for AppState {

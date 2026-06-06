@@ -1,11 +1,20 @@
 use ratatui::termwiz::input::{KeyCode, KeyEvent, Modifiers};
 
+use super::editor::TextInput;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppCommand {
     Quit,
     NextFocus,
     QueueUserLesson,
     Backspace,
+    Delete,
+    MoveLeft,
+    MoveRight,
+    MoveUp,
+    MoveDown,
+    MoveHome,
+    MoveEnd,
     QueueLlmLesson,
     ImportAgentRequest,
     RunQueuedLessons,
@@ -60,10 +69,17 @@ fn insert_command(key: KeyCode) -> AppCommand {
     }
 }
 
-const EDIT_CONTROL_COMMANDS: [(KeyCode, AppCommand); 4] = [
+const EDIT_CONTROL_COMMANDS: [(KeyCode, AppCommand); 11] = [
     (KeyCode::Tab, AppCommand::NextFocus),
     (KeyCode::Enter, AppCommand::QueueUserLesson),
     (KeyCode::Backspace, AppCommand::Backspace),
+    (KeyCode::Delete, AppCommand::Delete),
+    (KeyCode::LeftArrow, AppCommand::MoveLeft),
+    (KeyCode::RightArrow, AppCommand::MoveRight),
+    (KeyCode::UpArrow, AppCommand::MoveUp),
+    (KeyCode::DownArrow, AppCommand::MoveDown),
+    (KeyCode::Home, AppCommand::MoveHome),
+    (KeyCode::End, AppCommand::MoveEnd),
     (KeyCode::Escape, AppCommand::StartEscapeSequence),
 ];
 
@@ -112,34 +128,34 @@ pub struct InputFilter {
 }
 
 impl InputFilter {
-    pub fn push_key_char(&mut self, input: &mut String, c: char) {
+    pub fn push_key_char(&mut self, input: &mut TextInput, c: char) {
         STATE_HANDLERS[self.state.index()](self, input, c);
     }
 
-    pub fn push_paste(&mut self, input: &mut String, text: &str) {
-        input.push_str(&sanitized_text(text));
+    pub fn push_paste(&mut self, input: &mut TextInput, text: &str) {
+        input.insert_str(&sanitized_text(text));
     }
 
     pub fn start_escape_sequence(&mut self) {
         self.state = InputFilterState::SawEscape;
     }
 
-    pub fn backspace(&mut self, input: &mut String) {
+    pub fn backspace(&mut self, input: &mut TextInput) {
         if self.state == InputFilterState::Normal {
-            input.pop();
+            input.backspace();
         } else {
             self.state = InputFilterState::Normal;
         }
     }
 
-    pub fn flush_pending_text(&mut self, input: &mut String) {
+    pub fn flush_pending_text(&mut self, input: &mut TextInput) {
         if let Some(prefix) = self.state.pending_prefix() {
-            input.push(prefix);
+            input.insert_char(prefix);
         }
         self.state = InputFilterState::Normal;
     }
 
-    fn push_normal(&mut self, input: &mut String, c: char) {
+    fn push_normal(&mut self, input: &mut TextInput, c: char) {
         if self.capture_marker(c) {
             return;
         }
@@ -156,7 +172,7 @@ impl InputFilter {
         }
     }
 
-    fn after_escape(&mut self, input: &mut String, c: char) {
+    fn after_escape(&mut self, input: &mut TextInput, c: char) {
         if c == '[' {
             self.state = InputFilterState::DiscardCsi;
         } else {
@@ -164,7 +180,7 @@ impl InputFilter {
         }
     }
 
-    fn after_bracket(&mut self, input: &mut String, c: char) {
+    fn after_bracket(&mut self, input: &mut TextInput, c: char) {
         if c == '<' {
             self.state = InputFilterState::DiscardCsi;
         } else {
@@ -172,7 +188,7 @@ impl InputFilter {
         }
     }
 
-    fn after_mouse_marker(&mut self, input: &mut String, c: char) {
+    fn after_mouse_marker(&mut self, input: &mut TextInput, c: char) {
         if is_mouse_report_body(c) {
             self.state = InputFilterState::DiscardCsi;
         } else {
@@ -180,7 +196,7 @@ impl InputFilter {
         }
     }
 
-    fn replay_without_prefix(&mut self, input: &mut String, c: char) {
+    fn replay_without_prefix(&mut self, input: &mut TextInput, c: char) {
         self.state = InputFilterState::Normal;
         self.push_key_char(input, c);
     }
@@ -192,7 +208,7 @@ impl InputFilter {
     }
 }
 
-type InputHandler = fn(&mut InputFilter, &mut String, char);
+type InputHandler = fn(&mut InputFilter, &mut TextInput, char);
 
 const STATE_HANDLERS: [InputHandler; 5] = [
     InputFilter::push_normal,
@@ -202,19 +218,19 @@ const STATE_HANDLERS: [InputHandler; 5] = [
     discard_csi_input,
 ];
 
-fn discard_csi_input(filter: &mut InputFilter, _input: &mut String, c: char) {
+fn discard_csi_input(filter: &mut InputFilter, _input: &mut TextInput, c: char) {
     filter.discard_csi(c);
 }
 
-fn replay_with_prefix(filter: &mut InputFilter, input: &mut String, prefix: char, c: char) {
-    input.push(prefix);
+fn replay_with_prefix(filter: &mut InputFilter, input: &mut TextInput, prefix: char, c: char) {
+    input.insert_char(prefix);
     filter.state = InputFilterState::Normal;
     filter.push_key_char(input, c);
 }
 
-fn push_visible_char(input: &mut String, c: char) {
+fn push_visible_char(input: &mut TextInput, c: char) {
     if is_text_char(c) {
-        input.push(c);
+        input.insert_char(c);
     }
 }
 
@@ -255,7 +271,7 @@ impl InputFilterState {
 }
 
 pub fn sanitized_text(text: &str) -> String {
-    let mut input = String::new();
+    let mut input = TextInput::default();
     let mut filter = InputFilter::default();
     for c in text.chars() {
         if c == '\x1b' {
@@ -265,7 +281,7 @@ pub fn sanitized_text(text: &str) -> String {
         }
     }
     filter.flush_pending_text(&mut input);
-    input
+    input.text().to_owned()
 }
 
 fn is_csi_final_byte(c: char) -> bool {
