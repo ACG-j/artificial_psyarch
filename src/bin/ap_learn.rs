@@ -3,6 +3,7 @@ use artificial_psyarch::learning::{
     read_learning_request_text, read_skill_package, read_stdin, write_lesson_bundle,
     write_skill_package, write_stdout,
 };
+use artificial_psyarch::workspace::{WorkspacePaths, path_string};
 
 const STDIO_PATH: &str = "-";
 
@@ -144,14 +145,19 @@ struct LearnArgBuilder {
 
 impl LearnArgBuilder {
     fn finish(self) -> Result<LearnArgs, LearnArgError> {
+        let domain = self.domain.unwrap_or_else(|| "interactive".to_owned());
+        let paths = WorkspacePaths::from_env();
         Ok(LearnArgs {
             input: self.input.ok_or(LearnArgError::Missing("--input"))?,
             output: self
                 .output
-                .unwrap_or_else(|| "target/ap-learning-bundle.json".to_owned()),
-            domain: self.domain.unwrap_or_else(|| "interactive".to_owned()),
+                .unwrap_or_else(|| path_string(&paths.export_bundle("ap-learning-bundle.json"))),
+            domain: domain.clone(),
             agent_in: self.agent_in,
-            agent_out: self.agent_out,
+            agent_out: self.agent_out.or_else(|| {
+                (self.mode.unwrap_or_default() == LearnMode::Learn)
+                    .then(|| path_string(&paths.external_skill(&format!("{domain}-current.json"))))
+            }),
             mode: self.mode.unwrap_or_default(),
         })
     }

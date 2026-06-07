@@ -9,6 +9,7 @@ use artificial_psyarch::key_suite::{
     ArtifactProvenance, build_key_suite_bundle_with_provenance, write_key_suite_bundle,
 };
 use artificial_psyarch::repeat_map::local_runner::{LocalRunConfig, run_local_records};
+use artificial_psyarch::workspace::WorkspacePaths;
 
 #[derive(Debug, Clone)]
 struct CliConfig {
@@ -20,7 +21,7 @@ struct CliConfig {
 impl Default for CliConfig {
     fn default() -> Self {
         Self {
-            out_dir: PathBuf::from("outputs/paper_key_suite_local"),
+            out_dir: WorkspacePaths::from_env().report("key_suite", "paper_key_suite_local"),
             experiment_train_repeats: 8,
             repeatmap_train_repeats: 4,
         }
@@ -183,7 +184,7 @@ fn print_help() {
 Usage: cargo run --bin paper_key_suite -- [OPTIONS]
 
 Options:
-  --out-dir <PATH>                    Default: outputs/paper_key_suite_local
+  --out-dir <PATH>                    Default: .ap/reports/key_suite/paper_key_suite_local
   --experiment-train-repeats <N>       Default: 8
   --repeatmap-train-repeats <N>        Default: 4
 "

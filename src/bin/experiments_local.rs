@@ -6,6 +6,7 @@ use artificial_psyarch::experiments::local_runner::{
     ExperimentRunConfig, run_all_experiment_records,
 };
 use artificial_psyarch::experiments::records::ExperimentRecords;
+use artificial_psyarch::workspace::WorkspacePaths;
 
 #[derive(Debug, Clone)]
 struct CliConfig {
@@ -17,7 +18,7 @@ impl Default for CliConfig {
     fn default() -> Self {
         Self {
             run: ExperimentRunConfig::default(),
-            out: PathBuf::from("outputs/experiments_local_records.json"),
+            out: WorkspacePaths::from_env().report("experiments", "experiments_local_records.json"),
         }
     }
 }
@@ -142,7 +143,7 @@ Usage: cargo run --bin experiments_local -- [OPTIONS]
 
 Options:
   --train-repeats <N>       Default: 8
-  --out <PATH>              Default: outputs/experiments_local_records.json
+  --out <PATH>              Default: .ap/reports/experiments/experiments_local_records.json
 "
     );
 }

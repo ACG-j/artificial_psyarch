@@ -68,7 +68,7 @@ cargo run --bin generated_math_report
 报告会写到：
 
 ```text
-outputs/generated_math_training_report.md
+.ap/reports/learning/generated_math_training_report.md
 ```
 
 跑本地论文相关实验：
@@ -85,20 +85,19 @@ cargo run --bin paper_key_suite
 ```bash
 cargo run --bin ap_learn -- \
   --input request.json \
-  --output target/ap-learning-bundle.json \
   --domain demo \
-  --agent-out target/demo-skill.json \
   --mode learn
 ```
+
+默认会写到 `.ap/exports/bundles/ap-learning-bundle.json`，并把 skill 保存到 `.ap/skills/external/demo-current.json`。
 
 之后可以加载同一个技能包做 probe：
 
 ```bash
 cargo run --bin ap_learn -- \
   --input probe.json \
-  --output target/ap-probe-bundle.json \
   --domain demo \
-  --agent-in target/demo-skill.json \
+  --agent-in .ap/skills/external/demo-current.json \
   --mode probe
 ```
 
@@ -120,8 +119,10 @@ src/tui/           终端交互界面
 src/bin/           可执行入口
 tests/             集成测试和能力闭环测试
 docs/              论文和笔记，本仓库默认不强制纳入输出文件
-outputs/           本地生成的报告，通常不进 git
+.ap/               本地 skill、报告、导出 bundle、TUI session，通常不进 git
 ```
+
+可以用 `AP_WORKSPACE=/path/to/workspace` 改 `.ap/` 的位置。
 
 ## 目前的数学闭环状态
 

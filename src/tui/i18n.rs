@@ -111,16 +111,23 @@ impl UiText {
         }
     }
 
-    pub fn status_line(self, focus: &str, lessons: usize, artifacts: usize) -> String {
+    pub fn status_line(
+        self,
+        focus: &str,
+        lessons: usize,
+        artifacts: usize,
+        workspace: impl std::fmt::Display,
+        skill: impl std::fmt::Display,
+    ) -> String {
         match self.language {
             UiLanguage::Zh => {
                 format!(
-                    "backend=termwiz | 焦点={focus} | 课程={lessons} | 产物={artifacts} | Ctrl-Q/C 退出"
+                    "termwiz | {focus} | 课程={lessons} | 产物={artifacts} | 工作区={workspace} | skill={skill} | Tab 切换 | Ctrl-Q/C 退出"
                 )
             }
             UiLanguage::En => {
                 format!(
-                    "backend=termwiz | focus={focus} | lessons={lessons} | artifacts={artifacts} | Ctrl-Q/C quit"
+                    "termwiz | {focus} | lessons={lessons} | artifacts={artifacts} | workspace={workspace} | skill={skill} | Tab panes | Ctrl-Q/C quit"
                 )
             }
         }

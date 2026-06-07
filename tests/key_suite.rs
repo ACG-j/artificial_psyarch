@@ -22,7 +22,7 @@ fn key_suite_maps_local_runs_to_eight_suites() {
     assert_eq!(bundle.case_snapshots.snapshots.len(), 8);
     assert_eq!(
         bundle.reproduction.validation_command,
-        "cargo run --bin paper_key_suite -- --out-dir outputs/paper_key_suite_local"
+        "cargo run --bin paper_key_suite -- --out-dir .ap/reports/key_suite/paper_key_suite_local"
     );
     assert_eq!(bundle.reproduction.artifact_paths.len(), 7);
     assert!(

@@ -1,6 +1,7 @@
 use crate::ap::{Feedback, TeacherMode};
 use crate::gl::GlRequestKind;
 use crate::runtime::{RuntimeObservation, RuntimeTickInput, RuntimeTickTrace, TeacherSignal};
+use crate::workspace::ensure_parent;
 
 use super::app::AppState;
 
@@ -162,14 +163,18 @@ fn export_runtime_trace(app: &mut AppState) {
 }
 
 fn write_runtime_trace_json(app: &mut AppState, json: String) {
-    match std::fs::write("target/ap-tui-runtime-trace.json", json) {
-        Ok(()) => app
-            .trace
-            .push("exported target/ap-tui-runtime-trace.json".to_owned()),
+    let trace_path = app.workspace.session_trace("runtime-trace.json");
+    match write_trace_file(&trace_path, json) {
+        Ok(()) => app.trace.push(format!("exported {}", trace_path.display())),
         Err(error) => app
             .trace
             .push(format!("runtime trace write failed: {error}")),
     }
+}
+
+fn write_trace_file(path: &std::path::Path, json: String) -> std::io::Result<()> {
+    ensure_parent(path)?;
+    std::fs::write(path, json)
 }
 
 fn push_runtime_help(app: &mut AppState) {

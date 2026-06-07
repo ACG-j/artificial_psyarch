@@ -5,26 +5,27 @@ use artificial_psyarch::learning::{
     generated_generalization_probe, generated_math_lesson_for_level, no_division_math_lesson,
     probe_answers, read_skill_package, write_skill_package,
 };
-
-const REPORT_PATH: &str = "outputs/generated_math_training_report.md";
-const SKILL_PATH: &str = "target/generated-math-report-skill.json";
+use artificial_psyarch::workspace::{WorkspacePaths, ensure_parent};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let report = run_report()?;
-    fs::create_dir_all("outputs")?;
-    fs::write(REPORT_PATH, report)?;
-    println!("wrote {REPORT_PATH}");
+    let paths = WorkspacePaths::from_env();
+    let report_path = paths.report("learning", "generated_math_training_report.md");
+    let skill_path = paths.external_skill("generated-math-report-skill.json");
+    let report = run_report(&skill_path)?;
+    ensure_parent(&report_path)?;
+    fs::write(&report_path, report)?;
+    println!("wrote {}", report_path.display());
     Ok(())
 }
 
-fn run_report() -> Result<String, Box<dyn std::error::Error>> {
+fn run_report(skill_path: &std::path::Path) -> Result<String, Box<dyn std::error::Error>> {
     let train =
         generated_math_lesson_for_level("generated-math-report-train", MathDifficulty::Mixed);
     let mut agent = LearnableAgent::new("generated_math");
     let train_report = LessonRunner::new("generated_math").run_with_agent(&mut agent, &train);
     let generalization = run_probe(&mut agent, generated_generalization_probe);
     let untrained_division = run_untrained_division_probe();
-    let reload = run_reload_probe(&agent, &train.lesson_id)?;
+    let reload = run_reload_probe(&agent, &train.lesson_id, skill_path)?;
 
     Ok(render_report(ReportData {
         train_tasks: train.task_count(),
@@ -55,12 +56,14 @@ fn run_probe(
 fn run_reload_probe(
     agent: &LearnableAgent,
     lesson_id: &str,
+    skill_path: &std::path::Path,
 ) -> Result<LessonRunReport, Box<dyn std::error::Error>> {
+    ensure_parent(skill_path)?;
     write_skill_package(
-        SKILL_PATH,
+        skill_path,
         &agent.export_skill_package("skill.generated.basic_math", lesson_id),
     )?;
-    let mut reloaded = LearnableAgent::from_skill_package(read_skill_package(SKILL_PATH)?);
+    let mut reloaded = LearnableAgent::from_skill_package(read_skill_package(skill_path)?);
     let probe = expression_probe_lesson(
         "generated-math-report-reload",
         [

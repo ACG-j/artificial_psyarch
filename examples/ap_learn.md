@@ -7,10 +7,15 @@
 ```bash
 cargo run --bin ap_learn -- \
   --input examples/ap_learn_basic_math_train.json \
-  --output target/ap-learn-basic-math-train.json \
   --domain generated_math \
-  --agent-out target/ap-learn-basic-math-skill.json \
   --mode learn
+```
+
+默认输出：
+
+```text
+.ap/exports/bundles/ap-learning-bundle.json
+.ap/skills/external/generated_math-current.json
 ```
 
 加载技能包后 probe：
@@ -18,9 +23,8 @@ cargo run --bin ap_learn -- \
 ```bash
 cargo run --bin ap_learn -- \
   --input examples/ap_learn_basic_math_probe.json \
-  --output target/ap-learn-basic-math-probe.json \
   --domain generated_math \
-  --agent-in target/ap-learn-basic-math-skill.json \
+  --agent-in .ap/skills/external/generated_math-current.json \
   --mode probe
 ```
 

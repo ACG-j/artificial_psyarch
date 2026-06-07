@@ -9,14 +9,14 @@ use artificial_psyarch::learning::{
     generated_math_lesson_for_level, probe_answers,
 };
 use artificial_psyarch::repeat_map::local_runner::{LocalRunConfig, run_local_records};
-
-const REPORT_PATH: &str = "outputs/ap_status_report.md";
+use artificial_psyarch::workspace::{WorkspacePaths, ensure_parent};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let report_path = WorkspacePaths::from_env().report("status", "ap_status_report.md");
     let report = render_status_report();
-    fs::create_dir_all("outputs")?;
-    fs::write(REPORT_PATH, report)?;
-    println!("wrote {REPORT_PATH}");
+    ensure_parent(&report_path)?;
+    fs::write(&report_path, report)?;
+    println!("wrote {}", report_path.display());
     Ok(())
 }
 

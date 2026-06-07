@@ -9,13 +9,20 @@ use super::editor::TextInput;
 use super::panel_text::{borrowed_lines, borrowed_lines_rev, owned_lines};
 use super::text::fit_owned;
 
+type PaneRenderer = fn(&mut Frame<'_>, Rect, &AppState);
+
+const PANE_RENDERERS: [PaneRenderer; 5] = [
+    render_chat,
+    render_queue,
+    render_state,
+    render_trace,
+    render_artifacts,
+];
+
 pub fn render(frame: &mut Frame<'_>, app: &AppState) {
     let layout = AppLayout::new(frame.area(), app);
 
-    render_chat(frame, layout.chat, app);
-    render_queue(frame, layout.queue, app);
-    render_state(frame, layout.state, app);
-    render_trace(frame, layout.trace, app);
+    render_focus_panel(frame, layout.main, app);
     render_input(frame, layout.input, app);
     render_status(frame, layout.status, app);
     set_input_cursor(frame, layout.input, &app.input);
@@ -23,10 +30,7 @@ pub fn render(frame: &mut Frame<'_>, app: &AppState) {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct AppLayout {
-    chat: Rect,
-    queue: Rect,
-    state: Rect,
-    trace: Rect,
+    main: Rect,
     input: Rect,
     status: Rect,
 }
@@ -42,12 +46,8 @@ impl AppLayout {
                 Constraint::Length(1),
             ])
             .split(area);
-        let panes = content_panes(root[0]);
         Self {
-            chat: panes.chat,
-            queue: panes.queue,
-            state: panes.state,
-            trace: panes.trace,
+            main: root[0],
             input: root[1],
             status: root[2],
         }
@@ -65,98 +65,8 @@ fn max_input_body_lines(height: usize) -> usize {
     if height < 14 { 1 } else { 5.min(height / 4) }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct ContentPanes {
-    chat: Rect,
-    queue: Rect,
-    state: Rect,
-    trace: Rect,
-}
-
-fn content_panes(area: Rect) -> ContentPanes {
-    match layout_mode(area.width) {
-        LayoutMode::Wide => wide_panes(area),
-        LayoutMode::Medium => medium_panes(area),
-        LayoutMode::Narrow => narrow_panes(area),
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum LayoutMode {
-    Wide,
-    Medium,
-    Narrow,
-}
-
-fn layout_mode(width: u16) -> LayoutMode {
-    if width >= 120 {
-        LayoutMode::Wide
-    } else if width >= 78 {
-        LayoutMode::Medium
-    } else {
-        LayoutMode::Narrow
-    }
-}
-
-fn wide_panes(area: Rect) -> ContentPanes {
-    let main = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Percentage(34),
-            Constraint::Percentage(33),
-            Constraint::Percentage(33),
-        ])
-        .split(area);
-    let right = split_vertical(main[2]);
-    ContentPanes {
-        chat: main[0],
-        queue: main[1],
-        state: right[0],
-        trace: right[1],
-    }
-}
-
-fn medium_panes(area: Rect) -> ContentPanes {
-    let rows = split_vertical(area);
-    let top = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
-        .split(rows[0]);
-    let bottom = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
-        .split(rows[1]);
-    ContentPanes {
-        chat: top[0],
-        queue: top[1],
-        state: bottom[0],
-        trace: bottom[1],
-    }
-}
-
-fn narrow_panes(area: Rect) -> ContentPanes {
-    let rows = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Percentage(34),
-            Constraint::Percentage(26),
-            Constraint::Percentage(20),
-            Constraint::Percentage(20),
-        ])
-        .split(area);
-    ContentPanes {
-        chat: rows[0],
-        queue: rows[1],
-        state: rows[2],
-        trace: rows[3],
-    }
-}
-
-fn split_vertical(area: Rect) -> std::rc::Rc<[Rect]> {
-    Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
-        .split(area)
+fn render_focus_panel(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
+    PANE_RENDERERS[app.focus.index()](frame, area, app);
 }
 
 fn render_chat(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
@@ -280,6 +190,19 @@ fn render_trace(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
     );
 }
 
+fn render_artifacts(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
+    let lines = app.artifacts.iter().map(|artifact| {
+        format!(
+            "{} | {:?} | {} | {}",
+            artifact.artifact_id,
+            artifact.kind,
+            artifact.mime_type.as_deref().unwrap_or("unknown"),
+            artifact.uri
+        )
+    });
+    render_wrapped_panel(frame, area, FocusPane::Artifacts, app, owned_lines(lines));
+}
+
 fn render_input(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
     let input = visible_input_text(app);
     frame.render_widget(
@@ -306,6 +229,8 @@ fn render_status(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
             app.text().pane_title(app.focus),
             app.queue.len(),
             app.artifacts.len(),
+            app.workspace.root().display(),
+            app.skill_path.display(),
         ),
         area.width as usize,
     );
@@ -382,17 +307,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn layout_switches_with_width() {
-        assert_eq!(layout_mode(140), LayoutMode::Wide);
-        assert_eq!(layout_mode(90), LayoutMode::Medium);
-        assert_eq!(layout_mode(60), LayoutMode::Narrow);
-    }
-
-    #[test]
     fn input_box_height_grows_with_wrapped_text() {
         let mut input = TextInput::default();
         input.insert_str("abcdefghijkl");
         assert_eq!(input_box_height(Rect::new(0, 0, 6, 20), &input), 6);
+    }
+
+    #[test]
+    fn layout_uses_one_focus_panel() {
+        let app = AppState::new();
+        let layout = AppLayout::new(Rect::new(0, 0, 80, 24), &app);
+
+        assert_eq!(layout.main, Rect::new(0, 0, 80, 20));
+        assert_eq!(layout.status.height, 1);
     }
 
     #[test]
@@ -434,5 +361,50 @@ mod tests {
 
         assert!(rendered.contains("abcdefgh"));
         assert!(!rendered.contains('…'));
+    }
+
+    #[test]
+    fn queue_is_hidden_until_focused() {
+        let mut app = AppState::new();
+        app.chat = vec!["chat-visible".to_owned()];
+        app.queue.push(test_lesson("queue-hidden"));
+        let rendered = render_to_string(&app, 60, 16);
+
+        assert!(rendered.contains("chat-visible"));
+        assert!(!rendered.contains("queue-hidden"));
+    }
+
+    #[test]
+    fn queue_renders_when_focused() {
+        let mut app = AppState::new();
+        app.queue.push(test_lesson("queue-visible"));
+        app.focus = FocusPane::Queue;
+        let rendered = render_to_string(&app, 60, 16);
+
+        assert!(rendered.contains("queue-visible"));
+    }
+
+    fn test_lesson(goal: &str) -> crate::learning::Lesson {
+        crate::learning::LearningInput::new(
+            crate::learning::LearningSource::User,
+            crate::learning::LearningMaterial::text(goal),
+            goal,
+            crate::ap::TeacherMode::FeedbackOnly,
+            crate::learning::FeedbackPolicy::UserScored,
+        )
+        .into_lesson(format!("test-{goal}"))
+    }
+
+    fn render_to_string(app: &AppState, width: u16, height: u16) -> String {
+        let backend = ratatui::backend::TestBackend::new(width, height);
+        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        terminal.draw(|frame| render(frame, app)).unwrap();
+        terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect()
     }
 }

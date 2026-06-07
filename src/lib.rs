@@ -12,6 +12,7 @@ pub mod key_suite;
 pub mod learning;
 pub mod repeat_map;
 pub mod tui;
+pub mod workspace;
 
 pub use core::ap;
 pub use core::prediction;

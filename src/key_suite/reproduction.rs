@@ -49,7 +49,7 @@ impl ReproductionRecord {
         Self {
             schema_id: "apv21_reproduction_record/v0.1",
             route: "AP-Core clean-room local",
-            validation_command: "cargo run --bin paper_key_suite -- --out-dir outputs/paper_key_suite_local",
+            validation_command: "cargo run --bin paper_key_suite -- --out-dir .ap/reports/key_suite/paper_key_suite_local",
             smoke_commands: vec![
                 "cargo test",
                 "cargo clippy --all-targets --all-features -- -D warnings",

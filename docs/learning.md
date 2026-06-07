@@ -9,30 +9,28 @@ memory and must not read `expected_action` as the answer.
 ```bash
 cargo run --bin ap_learn -- \
   --input docs/examples/learning/train-shapes.json \
-  --agent-out target/ap-agent.json \
-  --output target/train-bundle.json \
+  --domain shapes \
   --mode learn
 ```
 
 The training request uses `FeedbackOnly` with `AutomaticExaminer`. Each
 `TaskSet` item provides a `stimulus` and the `expected_action` used for scoring.
-The exported skill package is written to `target/ap-agent.json`.
+The exported skill package is written to `.ap/skills/external/shapes-current.json`.
+The lesson bundle is written to `.ap/exports/bundles/ap-learning-bundle.json`.
 
 ## Probe Without Teacher Answers
 
 ```bash
 cargo run --bin ap_learn -- \
   --input docs/examples/learning/probe-red-circle.json \
-  --agent-in target/ap-agent.json \
-  --output target/probe-red-circle-bundle.json \
+  --agent-in .ap/skills/external/shapes-current.json \
   --mode probe
 ```
 
 ```bash
 cargo run --bin ap_learn -- \
   --input docs/examples/learning/probe-blue-square.json \
-  --agent-in target/ap-agent.json \
-  --output target/probe-blue-square-bundle.json \
+  --agent-in .ap/skills/external/shapes-current.json \
   --mode probe
 ```
 
@@ -46,8 +44,11 @@ package.
 cargo run --release
 ```
 
-The TUI uses `target/ap-tui-agent.json` as its default skill package. On startup
-it loads that file if present. After running queued lessons with `Ctrl-X`, it
-automatically saves the current AP memory back to the same file.
+The TUI uses `.ap/skills/interactive/current.json` as its default skill package.
+On startup it loads that file if present. After running queued lessons with
+`Ctrl-X`, it archives the previous current skill under
+`.ap/skills/interactive/history/` and saves the current AP memory back to
+`current.json`.
 
-The TUI state pane shows the current memory row count and skill file path.
+The TUI status line shows the current workspace and skill file path. Set
+`AP_WORKSPACE=/path/to/workspace` to move local AP data out of `.ap/`.

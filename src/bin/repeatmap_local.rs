@@ -3,6 +3,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use artificial_psyarch::repeat_map::local_runner::{LocalRunConfig, run_local_records};
+use artificial_psyarch::workspace::WorkspacePaths;
 
 #[derive(Debug, Clone)]
 struct CliConfig {
@@ -14,7 +15,7 @@ impl Default for CliConfig {
     fn default() -> Self {
         Self {
             run: LocalRunConfig::default(),
-            out: PathBuf::from("outputs/repeatmap_local_records.json"),
+            out: WorkspacePaths::from_env().report("repeat_map", "repeatmap_local_records.json"),
         }
     }
 }
@@ -178,7 +179,7 @@ Options:
   --seeds <CSV>             Default: 1103,2207,3301,4409,5501
   --state-count <N>         Default: 12
   --train-repeats <N>       Default: 4
-  --out <PATH>              Default: outputs/repeatmap_local_records.json
+  --out <PATH>              Default: .ap/reports/repeat_map/repeatmap_local_records.json
 "
     );
 }

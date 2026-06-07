@@ -7,6 +7,7 @@ use crate::learning::{
     PlannedLesson, read_learning_request, reserved_media_artifacts, write_lesson_bundle,
 };
 use crate::runtime::{APV21Runtime, RuntimeTickTrace};
+use crate::workspace::{WorkspacePaths, ensure_parent};
 use ratatui::termwiz::input::InputEvent;
 use std::path::PathBuf;
 
@@ -16,10 +17,8 @@ use super::input::{AppCommand, InputFilter};
 use super::learning_commands;
 use super::runtime_bridge::{apply_text_command_line, default_runtime_actions};
 
-type CursorAction = fn(&mut TextInput, usize);
 type AppAction = fn(&mut AppState);
-
-const DEFAULT_SKILL_PATH: &str = "target/ap-tui-agent.json";
+type CursorAction = fn(&mut TextInput, usize);
 
 const CURSOR_COMMANDS: [(AppCommand, CursorAction); 7] = [
     (AppCommand::Delete, delete_input),
@@ -55,13 +54,15 @@ pub struct AppState {
     pub runtime_actions: Vec<String>,
     pub gl: GlOrchestrator,
     pub language: UiLanguage,
+    pub workspace: WorkspacePaths,
     pub skill_path: PathBuf,
     pub should_quit: bool,
 }
 
 impl AppState {
     pub fn new() -> Self {
-        let skill_path = PathBuf::from(DEFAULT_SKILL_PATH);
+        let workspace = WorkspacePaths::from_env();
+        let skill_path = workspace.interactive_skill_current();
         let (learning, persistence_trace) = load_learning_session(&skill_path);
         let language = UiLanguage::detect();
         let text = UiText::new(language);
@@ -81,6 +82,7 @@ impl AppState {
             runtime_actions: default_runtime_actions(),
             gl: GlOrchestrator::default(),
             language,
+            workspace,
             skill_path,
             should_quit: false,
         }
@@ -223,9 +225,13 @@ impl AppState {
     }
 
     fn import_agent_request(&mut self) {
-        match read_learning_request("target/ap-learning-request.json") {
+        let request_path = self.workspace.agent_request("ap-learning-request.json");
+        match read_learning_request(&request_path) {
             Ok(request) => self.queue_response(PlannedLesson.plan_lesson(request)),
-            Err(error) => self.trace.push(format!("agent import failed: {error}")),
+            Err(error) => self.trace.push(format!(
+                "agent import failed from {}: {error}",
+                request_path.display()
+            )),
         }
     }
 
@@ -321,6 +327,11 @@ impl AppState {
         let Some(lesson_id) = reports.last().map(|report| report.lesson_id.as_str()) else {
             return;
         };
+        self.archive_current_skill();
+        if let Err(error) = ensure_parent(&self.skill_path) {
+            self.trace.push(format!("skill directory failed: {error}"));
+            return;
+        }
         match self
             .learning
             .save_skill_package(&self.skill_path, "ap-tui", lesson_id)
@@ -329,6 +340,18 @@ impl AppState {
                 .trace
                 .push(format!("saved skill package {}", self.skill_path.display())),
             Err(error) => self.trace.push(format!("skill save failed: {error}")),
+        }
+    }
+
+    fn archive_current_skill(&mut self) {
+        if !self.skill_path.exists() {
+            return;
+        }
+        let archive_path = self
+            .workspace
+            .interactive_skill_history(&format!("skill-{}.json", self.reports.len()));
+        if let Err(error) = copy_existing_skill(&self.skill_path, &archive_path) {
+            self.trace.push(format!("skill archive failed: {error}"));
         }
     }
 
@@ -342,10 +365,11 @@ impl AppState {
     }
 
     fn write_last_report(&mut self, report: LessonRunReport) {
-        match write_lesson_bundle("target/ap-tui-last-run.json", &report) {
+        let bundle_path = self.workspace.export_bundle("ap-tui-last-run.json");
+        match write_lesson_bundle(&bundle_path, &report) {
             Ok(()) => self
                 .trace
-                .push("exported target/ap-tui-last-run.json".to_owned()),
+                .push(format!("exported {}", bundle_path.display())),
             Err(error) => self.trace.push(format!("export failed: {error}")),
         }
     }
@@ -362,6 +386,11 @@ impl AppState {
         self.chat.push("local AP-Core records refreshed".to_owned());
         self.trace.push(self.summary.clone());
     }
+}
+
+fn copy_existing_skill(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    ensure_parent(to)?;
+    std::fs::copy(from, to).map(|_| ())
 }
 
 fn load_learning_session(path: &PathBuf) -> (LearningSession, String) {
@@ -539,6 +568,16 @@ mod tests {
             app.trace
                 .iter()
                 .any(|line| line.starts_with("learning status:"))
+        );
+    }
+
+    #[test]
+    fn default_skill_path_uses_workspace() {
+        let app = AppState::new();
+
+        assert_eq!(
+            app.skill_path,
+            std::path::PathBuf::from(".ap/skills/interactive/current.json")
         );
     }
 }
