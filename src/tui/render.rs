@@ -2,11 +2,12 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Margin, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, List, ListItem, Paragraph, Wrap};
+use ratatui::widgets::{Block, Borders, Paragraph, Wrap};
 
 use super::app::{AppState, FocusPane};
 use super::editor::TextInput;
-use super::text::{fit_owned, fit_text};
+use super::panel_text::{borrowed_lines, borrowed_lines_rev, owned_lines};
+use super::text::fit_owned;
 
 pub fn render(frame: &mut Frame<'_>, app: &AppState) {
     let layout = AppLayout::new(frame.area(), app);
@@ -159,29 +160,20 @@ fn split_vertical(area: Rect) -> std::rc::Rc<[Rect]> {
 }
 
 fn render_chat(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
-    let width = list_body_width(area);
-    let lines = app
-        .chat
-        .iter()
-        .map(|line| ListItem::new(fit_text(line, width)));
-    frame.render_widget(List::new(lines).block(block(FocusPane::Chat, app)), area);
+    render_wrapped_panel(frame, area, FocusPane::Chat, app, borrowed_lines(&app.chat));
 }
 
 fn render_queue(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
-    let width = list_body_width(area);
-    let items = app.queue.iter().enumerate().map(|(index, input)| {
-        ListItem::new(fit_owned(
-            format!(
-                "{}. {:?} | {:?} | {}",
-                index + 1,
-                input.source,
-                input.feedback_policy,
-                input.goal
-            ),
-            width,
-        ))
+    let lines = app.queue.iter().enumerate().map(|(index, input)| {
+        format!(
+            "{}. {:?} | {:?} | {}",
+            index + 1,
+            input.source,
+            input.feedback_policy,
+            input.goal
+        )
     });
-    frame.render_widget(List::new(items).block(block(FocusPane::Queue, app)), area);
+    render_wrapped_panel(frame, area, FocusPane::Queue, app, owned_lines(lines));
 }
 
 fn render_state(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
@@ -279,13 +271,13 @@ fn latest_runtime_feeling(app: &AppState) -> String {
 }
 
 fn render_trace(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
-    let width = list_body_width(area);
-    let items = app
-        .trace
-        .iter()
-        .rev()
-        .map(|line| ListItem::new(fit_text(line, width)));
-    frame.render_widget(List::new(items).block(block(FocusPane::Trace, app)), area);
+    render_wrapped_panel(
+        frame,
+        area,
+        FocusPane::Trace,
+        app,
+        borrowed_lines_rev(&app.trace),
+    );
 }
 
 fn render_input(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
@@ -359,8 +351,19 @@ fn block<'a>(pane: FocusPane, app: &'a AppState) -> Block<'a> {
         .border_style(style)
 }
 
-fn list_body_width(area: Rect) -> usize {
-    area.width.saturating_sub(2).max(1) as usize
+fn render_wrapped_panel<'a>(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    pane: FocusPane,
+    app: &'a AppState,
+    lines: Vec<Line<'a>>,
+) {
+    frame.render_widget(
+        Paragraph::new(lines)
+            .wrap(Wrap { trim: true })
+            .block(block(pane, app)),
+        area,
+    );
 }
 
 fn label<'a>(app: &AppState, en: &'a str, zh: &'a str) -> &'a str {
@@ -412,5 +415,24 @@ mod tests {
     #[test]
     fn empty_input_hides_cursor() {
         assert!(input_cursor_position(Rect::new(10, 5, 4, 1), &TextInput::default()).is_none());
+    }
+
+    #[test]
+    fn chat_render_wraps_instead_of_truncating() {
+        let mut app = AppState::new();
+        app.chat = vec!["abcdefghijk".to_owned()];
+        let backend = ratatui::backend::TestBackend::new(12, 8);
+        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+
+        terminal.draw(|frame| render(frame, &app)).unwrap();
+        let buffer = terminal.backend().buffer();
+        let rendered = buffer
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect::<String>();
+
+        assert!(rendered.contains("abcdefgh"));
+        assert!(!rendered.contains('…'));
     }
 }
