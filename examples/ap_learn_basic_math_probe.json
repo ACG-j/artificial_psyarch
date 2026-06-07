@@ -1,0 +1,37 @@
+{
+  "request_id": "basic-math-probe",
+  "source": "User",
+  "intent": "Probe",
+  "goal": "2 + 3 * 4",
+  "material": {
+    "TaskSet": [
+      {
+        "task_id": "probe-multi-step",
+        "stimulus": {
+          "Text": "2 + 3 * 4"
+        },
+        "expected_action": "14",
+        "rubric": "exact integer answer"
+      },
+      {
+        "task_id": "probe-parentheses",
+        "stimulus": {
+          "Text": "(2 + 3) * 4"
+        },
+        "expected_action": "20",
+        "rubric": "exact integer answer"
+      }
+    ]
+  },
+  "teacher_mode": "TeacherOff",
+  "feedback_policy": "NoFeedback",
+  "holdout": {
+    "teacher_off": true,
+    "split": "AllProbe"
+  },
+  "desired_outputs": [
+    "Text",
+    "Trace"
+  ],
+  "conversation": []
+}

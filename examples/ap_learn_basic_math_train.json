@@ -1,0 +1,54 @@
+{
+  "request_id": "basic-math-train",
+  "source": "User",
+  "intent": "Learn",
+  "goal": "learn basic arithmetic examples",
+  "material": {
+    "TaskSet": [
+      {
+        "task_id": "add-1",
+        "stimulus": {
+          "Text": "1 + 2"
+        },
+        "expected_action": "3",
+        "rubric": "exact integer answer"
+      },
+      {
+        "task_id": "mul-1",
+        "stimulus": {
+          "Text": "2 * 3"
+        },
+        "expected_action": "6",
+        "rubric": "exact integer answer"
+      },
+      {
+        "task_id": "sub-1",
+        "stimulus": {
+          "Text": "8 - 2"
+        },
+        "expected_action": "6",
+        "rubric": "exact integer answer"
+      },
+      {
+        "task_id": "div-1",
+        "stimulus": {
+          "Text": "8 / 2"
+        },
+        "expected_action": "4",
+        "rubric": "exact integer answer"
+      }
+    ]
+  },
+  "teacher_mode": "TeacherOn",
+  "feedback_policy": "AutomaticExaminer",
+  "holdout": {
+    "teacher_off": true,
+    "split": "MirrorTasks"
+  },
+  "desired_outputs": [
+    "Text",
+    "SkillPackage",
+    "Trace"
+  ],
+  "conversation": []
+}

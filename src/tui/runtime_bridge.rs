@@ -103,6 +103,14 @@ fn handle_media(app: &mut AppState, _command: RuntimeTextCommand<'_>) {
     app.plan_reserved_media();
 }
 
+fn handle_math_report(app: &mut AppState, _command: RuntimeTextCommand<'_>) {
+    app.run_math_report_command();
+}
+
+fn handle_learning_status(app: &mut AppState, _command: RuntimeTextCommand<'_>) {
+    app.push_learning_status();
+}
+
 fn train_runtime(app: &mut AppState, observation_text: &str, action: &str) {
     remember_runtime_action(app, action);
     let trace = app.runtime.train_feedback(
@@ -171,6 +179,8 @@ fn push_runtime_help(app: &mut AppState) {
         "/trace".to_owned(),
         "/export-trace".to_owned(),
         "/media".to_owned(),
+        "/math-report".to_owned(),
+        "/learning-status".to_owned(),
     ]);
 }
 
@@ -213,6 +223,8 @@ enum RuntimeTextCommandKind<'a> {
     Trace,
     ExportTrace,
     Help,
+    MathReport,
+    LearningStatus,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -228,7 +240,7 @@ impl FixedRuntimeTextCommand {
     }
 }
 
-const FIXED_TEXT_COMMANDS: [FixedRuntimeTextCommand; 4] = [
+const FIXED_TEXT_COMMANDS: [FixedRuntimeTextCommand; 6] = [
     FixedRuntimeTextCommand {
         text: "/trace",
         kind: RuntimeTextCommandKind::Trace,
@@ -248,6 +260,16 @@ const FIXED_TEXT_COMMANDS: [FixedRuntimeTextCommand; 4] = [
         text: "/media",
         kind: RuntimeTextCommandKind::Help,
         handler: handle_media,
+    },
+    FixedRuntimeTextCommand {
+        text: "/math-report",
+        kind: RuntimeTextCommandKind::MathReport,
+        handler: handle_math_report,
+    },
+    FixedRuntimeTextCommand {
+        text: "/learning-status",
+        kind: RuntimeTextCommandKind::LearningStatus,
+        handler: handle_learning_status,
     },
 ];
 

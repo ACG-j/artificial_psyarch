@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use super::editor::TextInput;
 use super::i18n::{UiLanguage, UiText};
 use super::input::{AppCommand, InputFilter};
+use super::learning_commands;
 use super::runtime_bridge::{apply_text_command_line, default_runtime_actions};
 
 type CursorAction = fn(&mut TextInput, usize);
@@ -275,6 +276,14 @@ impl AppState {
         ));
     }
 
+    pub fn run_math_report_command(&mut self) {
+        learning_commands::run_math_report(self);
+    }
+
+    pub fn push_learning_status(&mut self) {
+        learning_commands::push_learning_status(self);
+    }
+
     fn run_queued_lessons(&mut self) {
         let reports = self.learning.run_lessons(&self.queue);
         self.chat
@@ -302,13 +311,13 @@ impl AppState {
         self.sync_learning_outputs(std::slice::from_ref(&report));
     }
 
-    fn sync_learning_outputs(&mut self, reports: &[LessonRunReport]) {
+    pub(crate) fn sync_learning_outputs(&mut self, reports: &[LessonRunReport]) {
         self.artifacts.extend(report_artifacts(reports));
         self.trace.extend(reports.iter().map(report_summary));
         self.reports.extend(reports.iter().cloned());
     }
 
-    fn save_learning_session(&mut self, reports: &[LessonRunReport]) {
+    pub(crate) fn save_learning_session(&mut self, reports: &[LessonRunReport]) {
         let Some(lesson_id) = reports.last().map(|report| report.lesson_id.as_str()) else {
             return;
         };
@@ -499,5 +508,37 @@ mod tests {
 
         assert_eq!(app.queue.len(), 1);
         assert!(app.runtime_traces.is_empty());
+    }
+
+    #[test]
+    fn math_report_command_runs_training_and_probe() {
+        let mut app = AppState::new();
+
+        app.run_math_report_command();
+
+        assert!(app.reports.len() >= 2);
+        assert!(
+            app.chat
+                .iter()
+                .any(|line| line.starts_with("math report: train=1.00"))
+        );
+        assert!(
+            app.trace
+                .iter()
+                .any(|line| line.contains("math generalization answers"))
+        );
+    }
+
+    #[test]
+    fn learning_status_reports_current_session() {
+        let mut app = AppState::new();
+
+        app.push_learning_status();
+
+        assert!(
+            app.trace
+                .iter()
+                .any(|line| line.starts_with("learning status:"))
+        );
     }
 }

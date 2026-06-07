@@ -1,8 +1,9 @@
 use std::fs;
 
 use artificial_psyarch::learning::{
-    LearnableAgent, LessonRunReport, LessonRunner, generated_math_lesson, no_division_math_lesson,
-    probe_answers, probe_lesson, read_skill_package, write_skill_package,
+    LearnableAgent, LessonRunReport, LessonRunner, MathDifficulty, expression_probe_lesson,
+    generated_generalization_probe, generated_math_lesson_for_level, no_division_math_lesson,
+    probe_answers, read_skill_package, write_skill_package,
 };
 
 const REPORT_PATH: &str = "outputs/generated_math_training_report.md";
@@ -17,14 +18,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn run_report() -> Result<String, Box<dyn std::error::Error>> {
-    let train = generated_math_lesson("generated-math-report-train", 0..=4);
+    let train =
+        generated_math_lesson_for_level("generated-math-report-train", MathDifficulty::Mixed);
     let mut agent = LearnableAgent::new("generated_math");
     let train_report = LessonRunner::new("generated_math").run_with_agent(&mut agent, &train);
-    let generalization = run_probe(
-        &mut agent,
-        "generated-math-report-generalization",
-        [(9, "+", 4), (9, "-", 7), (9, "*", 2), (8, "/", 2)],
-    );
+    let generalization = run_probe(&mut agent, generated_generalization_probe);
     let untrained_division = run_untrained_division_probe();
     let reload = run_reload_probe(&agent, &train.lesson_id)?;
 
@@ -48,10 +46,9 @@ fn run_report() -> Result<String, Box<dyn std::error::Error>> {
 
 fn run_probe(
     agent: &mut LearnableAgent,
-    lesson_id: &str,
-    questions: impl IntoIterator<Item = (u8, &'static str, u8)>,
+    build_lesson: impl FnOnce(&str) -> artificial_psyarch::learning::Lesson,
 ) -> artificial_psyarch::learning::LessonRunReport {
-    let probe = probe_lesson(lesson_id, questions);
+    let probe = build_lesson("generated-math-report-generalization");
     LessonRunner::new("generated_math").run_probe_with_agent(agent, &probe)
 }
 
@@ -64,22 +61,26 @@ fn run_reload_probe(
         &agent.export_skill_package("skill.generated.basic_math", lesson_id),
     )?;
     let mut reloaded = LearnableAgent::from_skill_package(read_skill_package(SKILL_PATH)?);
-    Ok(run_probe(
-        &mut reloaded,
+    let probe = expression_probe_lesson(
         "generated-math-report-reload",
-        [(11, "+", 4), (11, "-", 8), (7, "*", 3), (12, "/", 3)],
-    ))
+        [
+            "11 + 4",
+            "11 - 8",
+            "7 * 3",
+            "12 / 3",
+            "2 + 3 * 5",
+            "(2 + 3) * 5",
+        ],
+    );
+    Ok(LessonRunner::new("generated_math").run_probe_with_agent(&mut reloaded, &probe))
 }
 
 fn run_untrained_division_probe() -> LessonRunReport {
     let train = no_division_math_lesson("generated-math-report-no-division", 1, 2);
     let mut agent = LearnableAgent::new("generated_math");
     LessonRunner::new("generated_math").run_with_agent(&mut agent, &train);
-    run_probe(
-        &mut agent,
-        "generated-math-report-untrained-div",
-        [(8, "/", 2)],
-    )
+    let probe = expression_probe_lesson("generated-math-report-untrained-div", ["8 / 2 + 1"]);
+    LessonRunner::new("generated_math").run_probe_with_agent(&mut agent, &probe)
 }
 
 struct ReportData {
@@ -114,19 +115,19 @@ taint_audit: {taint}
 
 ## Generalization Probe
 
-- questions: `9 + 4`, `9 - 7`, `9 * 2`, `8 / 2`
+- questions: `9 + 4`, `9 - 7`, `9 * 2`, `8 / 2`, `2 + 3 * 4`, `(2 + 3) * 4`
 - answers: {generalization_answers:?}
-- expected: `[\"13\", \"2\", \"18\", \"4\"]`
+- expected: `[\"13\", \"2\", \"18\", \"4\", \"14\", \"20\"]`
 
 ## Reload Probe
 
-- questions: `11 + 4`, `11 - 8`, `7 * 3`, `12 / 3`
+- questions: `11 + 4`, `11 - 8`, `7 * 3`, `12 / 3`, `2 + 3 * 5`, `(2 + 3) * 5`
 - answers: {reload_answers:?}
-- expected: `[\"15\", \"3\", \"21\", \"4\"]`
+- expected: `[\"15\", \"3\", \"21\", \"4\", \"17\", \"25\"]`
 
 ## Boundary Probe
 
-- untrained division answer: {untrained_answers:?}
+- untrained division expression answer: {untrained_answers:?}
 - expected boundary behavior: `ObserveText`, no false positive
 
 ## Interpretation

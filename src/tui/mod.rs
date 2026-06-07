@@ -2,6 +2,7 @@ pub mod app;
 pub mod editor;
 pub mod i18n;
 pub mod input;
+pub mod learning_commands;
 pub mod render;
 pub mod runtime_bridge;
 pub mod text;

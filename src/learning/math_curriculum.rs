@@ -1,4 +1,5 @@
 use crate::core::ap::TeacherMode;
+use crate::learning::math::evaluate_arithmetic_expression;
 use crate::learning::model::{
     FeedbackPolicy, LearningMaterial, Lesson, LessonTask, MaterialStimulus,
 };
@@ -10,6 +11,10 @@ pub fn generated_math_lesson(lesson_id: &str, values: impl IntoIterator<Item = u
     lesson_from_tasks(lesson_id, math_tasks(&values))
 }
 
+pub fn generated_math_lesson_for_level(lesson_id: &str, level: MathDifficulty) -> Lesson {
+    lesson_from_tasks(lesson_id, level.tasks())
+}
+
 pub fn no_division_math_lesson(lesson_id: &str, left: u8, right: u8) -> Lesson {
     lesson_from_tasks(
         lesson_id,
@@ -19,17 +24,47 @@ pub fn no_division_math_lesson(lesson_id: &str, left: u8, right: u8) -> Lesson {
     )
 }
 
+pub fn expression_probe_lesson(
+    lesson_id: &str,
+    expressions: impl IntoIterator<Item = impl Into<String>>,
+) -> Lesson {
+    let tasks: Vec<_> = expressions
+        .into_iter()
+        .enumerate()
+        .filter_map(|(index, expression)| expression_task("expr-probe", index, expression.into()))
+        .collect();
+    probe_from_tasks(lesson_id, tasks)
+}
+
 pub fn probe_lesson(
     lesson_id: &str,
     questions: impl IntoIterator<Item = (u8, &'static str, u8)>,
 ) -> Lesson {
-    let mut request = AgentLearningRequest::probe_text(lesson_id, "probe generated arithmetic");
-    request.material = LearningMaterial::TaskSet(
+    probe_from_tasks(
+        lesson_id,
         questions
             .into_iter()
-            .map(|(left, op, right)| ArithmeticQuestion::new("probe", left, op, right).task())
-            .collect(),
-    );
+            .map(|(left, op, right)| ArithmeticQuestion::new("probe", left, op, right).task()),
+    )
+}
+
+pub fn generated_generalization_probe(lesson_id: &str) -> Lesson {
+    expression_probe_lesson(
+        lesson_id,
+        [
+            "9 + 4",
+            "9 - 7",
+            "9 * 2",
+            "8 / 2",
+            "2 + 3 * 4",
+            "(2 + 3) * 4",
+        ],
+    )
+}
+
+fn probe_from_tasks(lesson_id: &str, tasks: impl IntoIterator<Item = LessonTask>) -> Lesson {
+    let mut request = AgentLearningRequest::probe_text(lesson_id, "probe generated arithmetic");
+    request.material = LearningMaterial::TaskSet(tasks.into_iter().collect());
     PlannedLesson.plan_lesson(request).lesson
 }
 
@@ -47,6 +82,36 @@ fn lesson_from_tasks(lesson_id: &str, tasks: impl IntoIterator<Item = LessonTask
     request.teacher_mode = TeacherMode::TeacherOn;
     request.feedback_policy = FeedbackPolicy::AutomaticExaminer;
     PlannedLesson.plan_lesson(request).lesson
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MathDifficulty {
+    Basic,
+    MultiStep,
+    Parentheses,
+    Mixed,
+}
+
+impl MathDifficulty {
+    fn tasks(self) -> Vec<LessonTask> {
+        match self {
+            Self::Basic => math_tasks(&[0, 1, 2, 3, 4]),
+            Self::MultiStep => multi_step_tasks(),
+            Self::Parentheses => parenthesized_tasks(),
+            Self::Mixed => mixed_tasks(),
+        }
+    }
+}
+
+fn mixed_tasks() -> Vec<LessonTask> {
+    [
+        MathDifficulty::Basic,
+        MathDifficulty::MultiStep,
+        MathDifficulty::Parentheses,
+    ]
+    .into_iter()
+    .flat_map(MathDifficulty::tasks)
+    .collect()
 }
 
 fn math_tasks(values: &[u8]) -> Vec<LessonTask> {
@@ -82,6 +147,55 @@ fn arithmetic_questions(left: u8, right: u8) -> Vec<ArithmeticQuestion> {
         questions.push(ArithmeticQuestion::new("div", left, "/", right));
     }
     questions
+}
+
+fn multi_step_tasks() -> Vec<LessonTask> {
+    expression_tasks(
+        "multi",
+        [
+            "1 + 2 * 3",
+            "8 - 2 * 3",
+            "9 / 3 + 4",
+            "2 * 3 + 4",
+            "12 / 3 * 2",
+            "7 + 8 / 2",
+        ],
+    )
+}
+
+fn parenthesized_tasks() -> Vec<LessonTask> {
+    expression_tasks(
+        "paren",
+        [
+            "(1 + 2) * 3",
+            "(8 - 2) / 3",
+            "2 * (3 + 4)",
+            "(12 / 3) + 5",
+            "9 - (2 + 3)",
+            "(6 + 2) / 4",
+        ],
+    )
+}
+
+fn expression_tasks(
+    prefix: &'static str,
+    expressions: impl IntoIterator<Item = impl Into<String>>,
+) -> Vec<LessonTask> {
+    expressions
+        .into_iter()
+        .enumerate()
+        .filter_map(|(index, expression)| expression_task(prefix, index, expression.into()))
+        .collect()
+}
+
+fn expression_task(prefix: &str, index: usize, expression: String) -> Option<LessonTask> {
+    evaluate_arithmetic_expression(&expression).map(|answer| {
+        LessonTask::new(
+            format!("{prefix}-{index}"),
+            MaterialStimulus::Text(expression),
+        )
+        .with_expected_action(answer.to_string())
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

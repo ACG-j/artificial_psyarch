@@ -1,6 +1,7 @@
 use artificial_psyarch::learning::{
-    LearnableAgent, LearningSession, LessonRunner, generated_math_lesson, no_division_math_lesson,
-    probe_answers, probe_lesson, read_skill_package,
+    LearnableAgent, LearningSession, LessonRunner, MathDifficulty, expression_probe_lesson,
+    generated_generalization_probe, generated_math_lesson, generated_math_lesson_for_level,
+    no_division_math_lesson, probe_answers, probe_lesson, read_skill_package,
 };
 
 #[test]
@@ -53,20 +54,37 @@ fn generated_math_skill_package_reloads_for_exact_teacher_off_probe() {
 
 #[test]
 fn generated_math_generalizes_to_unseen_questions_for_learned_ops() {
-    let train = generated_math_lesson("generated-math-small", 0..=2);
+    let train = generated_math_lesson_for_level("generated-math-mixed", MathDifficulty::Mixed);
     let mut agent = LearnableAgent::new("generated_math");
     LessonRunner::new("generated_math").run_with_agent(&mut agent, &train);
-    let unseen_probe = probe_lesson(
-        "generated-math-unseen",
-        [(4, "+", 4), (4, "-", 3), (4, "*", 4), (8, "/", 2)],
-    );
+    let unseen_probe = generated_generalization_probe("generated-math-unseen");
 
     let report =
         LessonRunner::new("generated_math").run_probe_with_agent(&mut agent, &unseen_probe);
 
-    assert_eq!(probe_answers(&report), vec!["8", "1", "16", "4"]);
+    assert_eq!(
+        probe_answers(&report),
+        vec!["13", "2", "18", "4", "14", "20"]
+    );
     assert_eq!(report.skill_report.holdout_accuracy(), 1.0);
     assert!(report.taint_audit.passed());
+}
+
+#[test]
+fn generated_math_generalizes_parentheses_and_precedence() {
+    let train =
+        generated_math_lesson_for_level("generated-math-parentheses", MathDifficulty::Mixed);
+    let mut agent = LearnableAgent::new("generated_math");
+    LessonRunner::new("generated_math").run_with_agent(&mut agent, &train);
+    let probe = expression_probe_lesson(
+        "generated-math-expression-probe",
+        ["2 + 3 * 5", "(2 + 3) * 5", "18 / 3 + 7", "18 / (3 + 3)"],
+    );
+
+    let report = LessonRunner::new("generated_math").run_probe_with_agent(&mut agent, &probe);
+
+    assert_eq!(probe_answers(&report), vec!["17", "25", "13", "3"]);
+    assert_eq!(report.skill_report.holdout_accuracy(), 1.0);
 }
 
 #[test]
@@ -82,6 +100,19 @@ fn generated_math_does_not_generalize_untrained_ops() {
     assert_eq!(probe_answers(&report), vec!["ObserveText"]);
     assert_eq!(report.skill_report.holdout_accuracy(), 0.0);
     assert!(report.taint_audit.passed());
+}
+
+#[test]
+fn generated_math_does_not_answer_expression_with_untrained_op() {
+    let train = no_division_math_lesson("generated-math-expression-no-division", 1, 2);
+    let mut agent = LearnableAgent::new("generated_math");
+    LessonRunner::new("generated_math").run_with_agent(&mut agent, &train);
+    let probe = expression_probe_lesson("generated-math-expression-untrained", ["8 / 2 + 1"]);
+
+    let report = LessonRunner::new("generated_math").run_probe_with_agent(&mut agent, &probe);
+
+    assert_eq!(probe_answers(&report), vec!["ObserveText"]);
+    assert_eq!(report.skill_report.holdout_accuracy(), 0.0);
 }
 
 fn unique_target_path(name: &str) -> String {
