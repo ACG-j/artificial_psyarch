@@ -174,13 +174,10 @@ impl PredictionPackage {
 
     pub fn inject_virtual_energy(&self, pool: &mut DualEnergyStatePool) {
         for candidate in &self.candidates {
-            pool.upsert(StateAtom {
-                key: candidate.key.clone(),
-                kind: AtomKind::Feeling,
-                real_energy: 0.0,
-                virtual_energy: candidate.energy,
-                cognitive_pressure: candidate.energy,
-            });
+            pool.upsert(
+                StateAtom::new(candidate.key.clone(), AtomKind::Feeling)
+                    .predicted(candidate.energy),
+            );
         }
     }
 }

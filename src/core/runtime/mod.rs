@@ -47,7 +47,7 @@ impl APV21Runtime {
 
     pub fn tick(&mut self, input: RuntimeTickInput) -> RuntimeTickTrace {
         self.tick += 1;
-        self.pool.clear_tick();
+        self.pool.begin_tick();
         self.apply_tick_inputs(&input);
 
         let r_state = read_r_state(&self.pool, &input.observation, self.config.r_state);

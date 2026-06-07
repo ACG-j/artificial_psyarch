@@ -1,6 +1,8 @@
-use crate::core::ap::{AtomKind, DualEnergyStatePool, StateAtom};
+use crate::core::ap::{DualEnergyStatePool, StateAtom};
 
-use super::types::{ActionFeedback, RStateTrace, RuntimeObservation, TeacherSignal};
+use super::types::{
+    ActionFeedback, RStateHeadTrace, RStateTrace, RuntimeObservation, TeacherSignal,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RStateConfig {
@@ -21,10 +23,7 @@ pub fn apply_observation(pool: &mut DualEnergyStatePool, observation: &RuntimeOb
 
 pub fn apply_teacher_signal(pool: &mut DualEnergyStatePool, teacher: &TeacherSignal) {
     if let Some(action) = teacher.action_bias() {
-        pool.upsert(StateAtom::new(
-            format!("teacher_bias::{action}"),
-            AtomKind::Control,
-        ));
+        pool.control_attention(format!("action::{action}"), 1.0);
     }
     if let Some(feedback) = teacher.learner_feedback() {
         pool.mark_feedback(format!("teacher_feedback::{feedback:?}"));
@@ -41,13 +40,45 @@ pub fn read_r_state(
     observation: &RuntimeObservation,
     config: RStateConfig,
 ) -> RStateTrace {
-    let mut keys = observation.state_keys();
-    keys.extend(
+    let mut heads = Vec::new();
+    let mut keys = head_from_iter("observation", observation.state_keys(), &mut heads);
+    keys.extend(head_from_pool(
+        "high_real",
+        pool,
+        config.limit,
+        |atom| atom.real_energy,
+        &mut heads,
+    ));
+    keys.extend(head_from_pool(
+        "high_virtual",
+        pool,
+        config.limit,
+        |atom| atom.virtual_energy,
+        &mut heads,
+    ));
+    keys.extend(head_from_pool(
+        "high_pressure",
+        pool,
+        config.limit,
+        |atom| atom.cognitive_pressure,
+        &mut heads,
+    ));
+    keys.extend(head_from_pool(
+        "attention_low_fatigue",
+        pool,
+        config.limit,
+        |atom| atom.attention_gain - atom.fatigue,
+        &mut heads,
+    ));
+    keys.extend(head_from_iter(
+        "feedback_presence",
         ["feedback::Reward", "feedback::Punishment"]
             .into_iter()
             .filter(|key| pool.get(key).is_some())
             .map(ToOwned::to_owned),
-    );
+        &mut heads,
+    ));
+
     keys.sort();
     keys.dedup();
     let candidate_count = keys.len();
@@ -56,6 +87,41 @@ pub fn read_r_state(
         selected_keys: keys,
         candidate_count,
         limit: config.limit,
-        policy: "observation_plus_feedback_presence/v0.1".to_owned(),
+        policy: "multi_head_energy_pressure_attention/v0.1".to_owned(),
+        heads,
     }
+}
+
+fn head_from_iter(
+    head: &str,
+    keys: impl IntoIterator<Item = String>,
+    heads: &mut Vec<RStateHeadTrace>,
+) -> Vec<String> {
+    let keys = keys.into_iter().collect::<Vec<_>>();
+    heads.push(RStateHeadTrace {
+        head: head.to_owned(),
+        candidate_count: keys.len(),
+    });
+    keys
+}
+
+fn head_from_pool(
+    head: &str,
+    pool: &DualEnergyStatePool,
+    limit: usize,
+    score: impl Fn(&StateAtom) -> f32,
+    heads: &mut Vec<RStateHeadTrace>,
+) -> Vec<String> {
+    let mut scored = pool
+        .atoms()
+        .map(|atom| (atom.key.clone(), score(atom)))
+        .filter(|(_, score)| *score > 0.0)
+        .collect::<Vec<_>>();
+    scored.sort_by(|left, right| right.1.total_cmp(&left.1).then(left.0.cmp(&right.0)));
+    scored.truncate(limit);
+    heads.push(RStateHeadTrace {
+        head: head.to_owned(),
+        candidate_count: scored.len(),
+    });
+    scored.into_iter().map(|(key, _)| key).collect()
 }

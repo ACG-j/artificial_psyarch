@@ -41,6 +41,20 @@ fn runtime_learns_action_feedback_and_uses_it_teacher_off() {
     assert!(
         probe
             .r_state
+            .heads
+            .iter()
+            .any(|head| head.head == "high_real")
+    );
+    assert!(
+        probe
+            .r_state
+            .heads
+            .iter()
+            .any(|head| head.head == "high_virtual")
+    );
+    assert!(
+        probe
+            .r_state
             .selected_keys
             .contains(&"state::closed".to_owned())
     );

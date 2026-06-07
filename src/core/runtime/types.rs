@@ -146,4 +146,11 @@ pub struct RStateTrace {
     pub candidate_count: usize,
     pub limit: usize,
     pub policy: String,
+    pub heads: Vec<RStateHeadTrace>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RStateHeadTrace {
+    pub head: String,
+    pub candidate_count: usize,
 }

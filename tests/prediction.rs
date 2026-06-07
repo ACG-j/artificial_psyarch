@@ -1,4 +1,4 @@
-use artificial_psyarch::ap::DualEnergyStatePool;
+use artificial_psyarch::ap::{AtomKind, DualEnergyStatePool, StateAtom};
 use artificial_psyarch::prediction::{
     ActionConsequenceEvaluator, CognitiveFeelingFactory, CognitiveFeelingKind, ExperienceFrame,
     PredictionConfig, SuccessorMemory,
@@ -56,6 +56,36 @@ fn prediction_package_injects_virtual_energy_into_state_pool() {
     assert_eq!(predicted.real_energy, 0.0);
     assert!(predicted.virtual_energy > 0.0);
     assert_eq!(predicted.cognitive_pressure, predicted.virtual_energy);
+}
+
+#[test]
+fn state_pool_decays_attention_and_accumulates_fatigue_across_ticks() {
+    let mut pool = DualEnergyStatePool::default();
+    pool.observe("state::door");
+    pool.upsert(StateAtom::new("state::door", AtomKind::Control).with_attention_gain(0.8));
+    let touched = pool.get("state::door").unwrap();
+    assert!(touched.attention_gain > 0.0);
+    assert!(touched.fatigue > 0.0);
+
+    let real_before = touched.real_energy;
+    let attention_before = touched.attention_gain;
+    pool.begin_tick();
+
+    let decayed = pool.get("state::door").unwrap();
+    assert!(decayed.real_energy < real_before);
+    assert!(decayed.attention_gain < attention_before);
+    assert_eq!(pool.tick_index(), 1);
+}
+
+#[test]
+fn action_control_target_changes_attention_without_concept_energy() {
+    let mut pool = DualEnergyStatePool::default();
+    pool.control_attention("state::door", 0.9);
+
+    let controlled = pool.get("state::door").unwrap();
+    assert_eq!(controlled.real_energy, 0.0);
+    assert_eq!(controlled.virtual_energy, 0.0);
+    assert!(controlled.attention_gain > 0.0);
 }
 
 #[test]
