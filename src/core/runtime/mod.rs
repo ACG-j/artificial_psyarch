@@ -2,6 +2,7 @@ mod memory;
 mod planner;
 mod state;
 mod types;
+mod validation;
 
 pub use memory::{MemorySnapshot, RuntimeMemoryStore, RuntimePredictionTrace};
 pub use planner::ActionEstimate;
@@ -11,6 +12,7 @@ use state::{
 pub use types::{
     ActionFeedback, RuntimeObservation, RuntimeTickInput, RuntimeTickTrace, TeacherSignal,
 };
+pub use validation::PredictionValidationTrace;
 
 use crate::core::ap::{AuditTrace, DualEnergyStatePool};
 use crate::core::prediction::{CognitiveFeelingFactory, PredictionConfig};
@@ -73,6 +75,10 @@ impl APV21Runtime {
             &prediction.package,
             input.actual_successor.as_deref(),
         );
+        let prediction_validation = PredictionValidationTrace::from_prediction(
+            &prediction.package,
+            input.actual_successor.as_deref(),
+        );
         let memory_snapshot = self.write_memory_frame(&input, selected_action.as_deref());
         let teacher_audit = AuditTrace::for_mode(input.teacher.mode);
 
@@ -81,6 +87,7 @@ impl APV21Runtime {
             r_state,
             selected_action,
             prediction,
+            prediction_validation,
             feeling,
             teacher_audit,
             feedback_written: input.feedback.is_some(),

@@ -58,6 +58,7 @@ fn runtime_learns_action_feedback_and_uses_it_teacher_off() {
             .selected_keys
             .contains(&"state::closed".to_owned())
     );
+    assert!(probe.prediction_validation.actual.is_none());
     assert!(matches!(
         probe.feeling.kind,
         CognitiveFeelingKind::Closure | CognitiveFeelingKind::Uncertainty
@@ -80,7 +81,32 @@ fn runtime_teacher_off_feedback_does_not_write_memory() {
     assert!(trace.feedback_written);
     assert!(!trace.memory_frame_written);
     assert!(trace.memory_snapshot.is_none());
+    assert_eq!(
+        trace.prediction_validation.unexpected,
+        vec!["feedback::Reward".to_owned()]
+    );
     assert!(runtime.memory().frames().is_empty());
+}
+
+#[test]
+fn runtime_prediction_validation_reports_matched_successor() {
+    let mut runtime = APV21Runtime::default();
+    let observation = RuntimeObservation::new("door", "closed", ["sensor::handle"]);
+    runtime.train_feedback(observation.clone(), "push", Feedback::Reward);
+
+    let trace = runtime.tick(RuntimeTickInput {
+        observation,
+        actions: vec!["push".to_owned()],
+        teacher: TeacherSignal::new(TeacherMode::TeacherOff),
+        feedback: None,
+        actual_successor: Some("feedback::Reward".to_owned()),
+    });
+
+    assert_eq!(
+        trace.prediction_validation.matched,
+        vec!["feedback::Reward".to_owned()]
+    );
+    assert!(trace.prediction_validation.mismatch_ratio < 1.0);
 }
 
 #[test]

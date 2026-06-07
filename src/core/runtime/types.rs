@@ -4,6 +4,7 @@ use crate::core::ap::{AuditTrace, Feedback, TeacherMode};
 use crate::core::prediction::CognitiveFeeling;
 
 use super::memory::{MemorySnapshot, RuntimePredictionTrace};
+use super::validation::PredictionValidationTrace;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RuntimeObservation {
@@ -133,6 +134,7 @@ pub struct RuntimeTickTrace {
     pub r_state: RStateTrace,
     pub selected_action: Option<String>,
     pub prediction: RuntimePredictionTrace,
+    pub prediction_validation: PredictionValidationTrace,
     pub feeling: CognitiveFeeling,
     pub teacher_audit: AuditTrace,
     pub feedback_written: bool,
