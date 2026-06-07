@@ -10,8 +10,10 @@ use crate::experiments::records::{ExperimentRecords, ExperimentRun};
 use crate::repeat_map::records::{Records as RepeatMapRecords, SeedSummary};
 
 mod case_snapshot;
+mod reproduction;
 
 pub use case_snapshot::{CaseSnapshot, CaseSnapshotBundle};
+pub use reproduction::ReproductionRecord;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PaperArtifactBundle {
@@ -19,6 +21,7 @@ pub struct PaperArtifactBundle {
     pub claim_matrix: ClaimMatrix,
     pub taint_audit: KeySuiteTaintAudit,
     pub case_snapshots: CaseSnapshotBundle,
+    pub reproduction: ReproductionRecord,
     pub provenance: ArtifactProvenance,
 }
 
@@ -117,6 +120,7 @@ pub fn build_paper_artifact_bundle_with_provenance(
         claim_matrix: ClaimMatrix::from_claims(CLAIM_SPECS),
         taint_audit: KeySuiteTaintAudit::from_records(experiments, repeat_map),
         case_snapshots: case_snapshot::build_case_snapshot_bundle(experiments, repeat_map),
+        reproduction: ReproductionRecord::from_inputs(experiments, repeat_map, &provenance),
         provenance,
     }
 }
@@ -145,10 +149,16 @@ fn artifact_files(
         ArtifactFile::json("CLAIM_MATRIX.json", &bundle.claim_matrix)?,
         ArtifactFile::json("TAINT_AUDIT_SUMMARY.json", &bundle.taint_audit)?,
         ArtifactFile::json("CASE_SNAPSHOTS.json", &bundle.case_snapshots)?,
+        ArtifactFile::json("REPRODUCTION_RECORD.json", &bundle.reproduction)?,
         ArtifactFile::json("PROVENANCE.json", &bundle.provenance)?,
         ArtifactFile::text(
             "KEY_SUITE_REPORT.md",
-            render_key_suite_report(&bundle.results, &bundle.taint_audit, &bundle.case_snapshots),
+            render_key_suite_report(
+                &bundle.results,
+                &bundle.taint_audit,
+                &bundle.case_snapshots,
+                &bundle.reproduction,
+            ),
         ),
     ])
 }
@@ -510,16 +520,19 @@ fn render_key_suite_report(
     results: &KeySuiteResults,
     taint_audit: &KeySuiteTaintAudit,
     snapshots: &CaseSnapshotBundle,
+    reproduction: &ReproductionRecord,
 ) -> String {
     let mut report = format!(
-        "# Canonical-KeySuite Local Report\n\nstatus: {}\nsuites: {}\npassed: {}\nroute: {}\nevidence_level: {}\ntaint_audit: {}\ncase_snapshots: {}\n\n",
+        "# Canonical-KeySuite Local Report\n\nstatus: {}\nsuites: {}\npassed: {}\nroute: {}\nevidence_level: {}\ntaint_audit: {}\ncase_snapshots: {}\nrepository_status: {}\nvalidation_command: {}\n\n",
         results.status,
         results.suite_count,
         results.passed_count,
         results.route,
         results.evidence_level,
         taint_audit.status,
-        snapshots.snapshots.len()
+        snapshots.snapshots.len(),
+        reproduction.repository_status.status,
+        reproduction.validation_command
     );
 
     report.push_str("## Taint Audit Summary\n\n");

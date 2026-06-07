@@ -22,6 +22,11 @@ fn paper_artifact_maps_local_runs_to_eight_key_suites() {
     assert_eq!(bundle.taint_audit.status, "PASS");
     assert!(bundle.taint_audit.summary.passed());
     assert_eq!(bundle.case_snapshots.snapshots.len(), 8);
+    assert_eq!(
+        bundle.reproduction.validation_command,
+        "cargo run --bin paper_key_suite -- --out-dir outputs/paper_key_suite_local"
+    );
+    assert_eq!(bundle.reproduction.artifact_paths.len(), 7);
     assert!(
         bundle
             .case_snapshots
@@ -51,12 +56,13 @@ fn paper_artifact_writer_emits_report_claims_results_and_manifest() {
 
     let written = write_paper_artifact_bundle(&out_dir, &bundle).unwrap();
 
-    assert_eq!(written.manifest.files.len(), 6);
+    assert_eq!(written.manifest.files.len(), 7);
     for file_name in [
         "KEY_SUITE_RESULTS.json",
         "CLAIM_MATRIX.json",
         "TAINT_AUDIT_SUMMARY.json",
         "CASE_SNAPSHOTS.json",
+        "REPRODUCTION_RECORD.json",
         "PROVENANCE.json",
         "KEY_SUITE_REPORT.md",
         "MANIFEST_SHA256.json",
@@ -69,6 +75,7 @@ fn paper_artifact_writer_emits_report_claims_results_and_manifest() {
     assert!(report.contains("KS-008 PASS AP learned skill registry"));
     assert!(report.contains("taint_audit: PASS"));
     assert!(report.contains("case_snapshots: 8"));
+    assert!(report.contains("validation_command: cargo run --bin paper_key_suite"));
 
     fs::remove_dir_all(out_dir).unwrap();
 }
