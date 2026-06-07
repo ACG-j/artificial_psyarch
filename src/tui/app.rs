@@ -1,9 +1,10 @@
 use crate::ap::TeacherMode;
 use crate::experiments::local_runner::{ExperimentRunConfig, run_all_experiment_records};
+use crate::gl::{GlExecutionResult, GlOrchestrator, GlPlan, GlRequest, GlRequestKind};
 use crate::learning::{
     AgentLearningRequest, ArtifactRef, FeedbackPolicy, LearningInput, LearningMaterial,
-    LearningSession, LearningSource, Lesson, LessonRunReport, LlmAdapter, LlmBridge, PlannedLesson,
-    read_learning_request, reserved_media_artifacts, write_lesson_bundle,
+    LearningSession, LearningSource, Lesson, LessonRunReport, LlmAdapter, LlmBridge, MediaOutput,
+    PlannedLesson, read_learning_request, reserved_media_artifacts, write_lesson_bundle,
 };
 use crate::runtime::{APV21Runtime, RuntimeTickTrace};
 use ratatui::termwiz::input::InputEvent;
@@ -50,6 +51,7 @@ pub struct AppState {
     pub runtime: APV21Runtime,
     pub runtime_traces: Vec<RuntimeTickTrace>,
     pub runtime_actions: Vec<String>,
+    pub gl: GlOrchestrator,
     pub skill_path: PathBuf,
     pub should_quit: bool,
 }
@@ -75,6 +77,7 @@ impl AppState {
             runtime: APV21Runtime::default(),
             runtime_traces: Vec::new(),
             runtime_actions: default_runtime_actions(),
+            gl: GlOrchestrator::default(),
             skill_path,
             should_quit: false,
         }
@@ -220,6 +223,44 @@ impl AppState {
         ));
         self.artifacts.extend(response.artifacts);
         self.queue.push(response.lesson);
+    }
+
+    pub fn plan_gl_request(&self, kind: GlRequestKind, text: String) -> GlPlan {
+        self.gl.plan(GlRequest {
+            request_id: format!("gl-{}", self.trace.len()),
+            kind,
+            text,
+            desired_outputs: vec![MediaOutput::Text],
+            artifacts: Vec::new(),
+        })
+    }
+
+    pub fn execute_gl_plan(&mut self, plan: GlPlan) -> GlExecutionResult {
+        let result = self.gl.execute(&mut self.runtime, plan);
+        self.trace.extend(
+            result
+                .outcomes
+                .iter()
+                .map(|outcome| format!("gl outcome: {outcome:?}")),
+        );
+        self.artifacts.extend(result.message.artifacts.clone());
+        result
+    }
+
+    pub fn plan_reserved_media(&mut self) {
+        let request = GlRequest {
+            request_id: format!("gl-media-{}", self.artifacts.len()),
+            kind: GlRequestKind::RenderMedia,
+            text: "render reserved media artifacts".to_owned(),
+            desired_outputs: vec![MediaOutput::Image, MediaOutput::Audio],
+            artifacts: self.artifacts.clone(),
+        };
+        let plan = self.gl.plan(request);
+        let result = self.execute_gl_plan(plan);
+        self.trace.push(format!(
+            "media render plan completed with {} outcome(s)",
+            result.outcomes.len()
+        ));
     }
 
     fn run_queued_lessons(&mut self) {

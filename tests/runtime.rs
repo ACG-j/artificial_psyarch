@@ -1,8 +1,8 @@
 use artificial_psyarch::ap::{Feedback, TeacherMode};
 use artificial_psyarch::prediction::CognitiveFeelingKind;
 use artificial_psyarch::runtime::{
-    APV21Runtime, ActionFeedback, RuntimeConfig, RuntimeObservation, RuntimeTickInput,
-    RuntimeTraceLog, TeacherSignal,
+    APV21Runtime, ActionFeedback, AnchorVerifierStatus, RuntimeConfig, RuntimeObservation,
+    RuntimeTickInput, RuntimeTraceLog, TeacherSignal,
 };
 
 #[test]
@@ -141,6 +141,56 @@ fn runtime_feeling_trace_exposes_auditable_channels() {
             .iter()
             .any(|component| component.name == "computation_pressure")
     );
+}
+
+#[test]
+fn runtime_modulation_affects_action_estimates_and_attention() {
+    let mut runtime = APV21Runtime::default();
+    let observation = RuntimeObservation::new(
+        "task",
+        "known",
+        ["anchor::goal", "expect::feedback::Reward"],
+    );
+    runtime.train_feedback(observation.clone(), "solve", Feedback::Reward);
+
+    let trace = runtime.tick(RuntimeTickInput {
+        observation,
+        actions: vec!["wait".to_owned(), "solve".to_owned()],
+        teacher: TeacherSignal::new(TeacherMode::TeacherOff),
+        feedback: None,
+        actual_successor: Some("feedback::Reward".to_owned()),
+    });
+
+    assert!(trace.modulation_trace.dopamine_proxy > 0.0);
+    assert!(trace.modulation_trace.attention_gain > 0.0);
+    assert!(
+        trace
+            .action_estimates
+            .iter()
+            .any(|estimate| estimate.action == "solve" && estimate.drive > 0.0)
+    );
+    assert_eq!(trace.anchor_trace.status, AnchorVerifierStatus::Validated);
+}
+
+#[test]
+fn runtime_anchor_verifier_reports_missed_expectation() {
+    let mut runtime = APV21Runtime::default();
+
+    let trace = runtime.tick(RuntimeTickInput {
+        observation: RuntimeObservation::new(
+            "task",
+            "miss",
+            ["anchor::goal", "expect::feedback::Reward"],
+        ),
+        actions: vec!["solve".to_owned()],
+        teacher: TeacherSignal::new(TeacherMode::TeacherOff),
+        feedback: None,
+        actual_successor: Some("feedback::Punishment".to_owned()),
+    });
+
+    assert_eq!(trace.anchor_trace.status, AnchorVerifierStatus::Missed);
+    assert!(trace.anchor_trace.is_miss());
+    assert!(trace.anchor_trace.miss_count > 0);
 }
 
 #[test]

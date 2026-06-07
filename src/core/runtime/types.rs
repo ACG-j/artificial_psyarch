@@ -4,7 +4,10 @@ use crate::core::ap::{AuditTrace, Feedback, TeacherMode};
 use crate::core::prediction::CognitiveFeeling;
 
 use super::RuntimeFeelingTrace;
+use super::anchor::AnchorVerifierTrace;
 use super::memory::{MemorySnapshot, RuntimePredictionTrace};
+use super::modulation::RuntimeModulationTrace;
+use super::planner::ActionEstimate;
 use super::validation::PredictionValidationTrace;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -138,6 +141,9 @@ pub struct RuntimeTickTrace {
     pub prediction_validation: PredictionValidationTrace,
     pub feeling: CognitiveFeeling,
     pub feeling_trace: RuntimeFeelingTrace,
+    pub modulation_trace: RuntimeModulationTrace,
+    pub anchor_trace: AnchorVerifierTrace,
+    pub action_estimates: Vec<ActionEstimate>,
     pub teacher_audit: AuditTrace,
     pub feedback_written: bool,
     pub memory_frame_written: bool,

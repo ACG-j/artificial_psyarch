@@ -7,6 +7,7 @@
 
 pub mod core;
 pub mod experiments;
+pub mod gl;
 pub mod key_suite;
 pub mod learning;
 pub mod repeat_map;

@@ -14,34 +14,7 @@ pub struct ActionEstimate {
     pub teacher_bias: bool,
 }
 
-pub fn choose_action(
-    memory: &RuntimeMemoryStore,
-    observation: &RuntimeObservation,
-    actions: &[String],
-    teacher: &TeacherSignal,
-    prediction_config: PredictionConfig,
-    current_tick: u64,
-) -> Option<(String, Vec<ActionEstimate>)> {
-    let estimates = action_estimates(
-        memory,
-        observation,
-        actions,
-        teacher,
-        prediction_config,
-        current_tick,
-    );
-    let selected = estimates
-        .iter()
-        .max_by(|left, right| {
-            left.drive
-                .total_cmp(&right.drive)
-                .then(right.action.cmp(&left.action))
-        })
-        .map(|estimate| estimate.action.clone());
-    selected.map(|action| (action, estimates))
-}
-
-fn action_estimates(
+pub fn action_estimates(
     memory: &RuntimeMemoryStore,
     observation: &RuntimeObservation,
     actions: &[String],

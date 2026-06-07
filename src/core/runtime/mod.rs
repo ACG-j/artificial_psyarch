@@ -1,5 +1,7 @@
+mod anchor;
 mod feeling;
 mod memory;
+mod modulation;
 mod observatory;
 mod planner;
 mod state;
@@ -10,6 +12,7 @@ pub use memory::{
     BnRecallTrace, BnTrace, CandidateSource, CstarCandidateTrace, CstarTrace, MemorySnapshot,
     RecallCandidate, RuntimeMemoryStore, RuntimePredictionTrace,
 };
+pub use modulation::{RuntimeModulationConfig, RuntimeModulationTrace};
 pub use observatory::{RuntimeTraceEntry, RuntimeTraceLog};
 pub use planner::ActionEstimate;
 use state::{
@@ -27,6 +30,7 @@ use crate::core::prediction::{CognitiveFeelingFactory, PredictionConfig};
 pub struct RuntimeConfig {
     pub r_state: RStateConfig,
     pub prediction: PredictionConfig,
+    pub modulation: RuntimeModulationConfig,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -77,20 +81,6 @@ impl APV21Runtime {
         );
         prediction.package.inject_virtual_energy(&mut self.pool);
 
-        let (selected_action, _estimates) = planner::choose_action(
-            &self.memory,
-            &input.observation,
-            &input.actions,
-            &input.teacher,
-            self.config.prediction,
-            self.tick,
-        )
-        .unwrap_or((String::new(), Vec::new()));
-        let selected_action = non_empty_action(selected_action);
-        if let Some(action) = &selected_action {
-            self.pool.mark_action(format!("action::{action}"));
-        }
-
         let feeling = CognitiveFeelingFactory::from_prediction(
             &prediction.package,
             input.actual_successor.as_deref(),
@@ -106,6 +96,32 @@ impl APV21Runtime {
             &prediction_validation,
             feeling.clone(),
         );
+        let attention_target = r_state.selected_keys.first().cloned();
+        let modulation_trace = RuntimeModulationTrace::from_feeling(
+            &feeling_trace,
+            self.config.modulation,
+            attention_target.clone(),
+        );
+        if let Some(target) = attention_target {
+            self.pool
+                .control_attention(target, modulation_trace.attention_gain);
+        }
+
+        let mut action_estimates = planner::action_estimates(
+            &self.memory,
+            &input.observation,
+            &input.actions,
+            &input.teacher,
+            self.config.prediction,
+            self.tick,
+        );
+        modulation::apply_modulation_to_estimates(&mut action_estimates, &modulation_trace);
+        let selected_action = modulation::choose_modulated_action(&action_estimates);
+        if let Some(action) = &selected_action {
+            self.pool.mark_action(format!("action::{action}"));
+        }
+
+        let anchor_trace = AnchorVerifierTrace::from_tick(&input, &prediction_validation);
         let memory_snapshot = self.write_memory_frame(&input, selected_action.as_deref());
         let teacher_audit = AuditTrace::for_mode(input.teacher.mode);
 
@@ -117,6 +133,9 @@ impl APV21Runtime {
             prediction_validation,
             feeling,
             feeling_trace,
+            modulation_trace,
+            anchor_trace,
+            action_estimates,
             teacher_audit,
             feedback_written: input.feedback.is_some(),
             memory_frame_written: memory_snapshot.is_some(),
@@ -176,16 +195,13 @@ impl APV21Runtime {
     }
 }
 
-fn non_empty_action(action: String) -> Option<String> {
-    (!action.is_empty()).then_some(action)
-}
-
 fn feedback_key(feedback: crate::core::ap::Feedback) -> &'static str {
     match feedback {
         crate::core::ap::Feedback::Reward => "feedback::Reward",
         crate::core::ap::Feedback::Punishment => "feedback::Punishment",
     }
 }
+pub use anchor::{AnchorVerifierStatus, AnchorVerifierTrace};
 pub use feeling::{
     ExpectationPressureTrace, FeelingChannelsTrace, FeelingComponentTrace, RuntimeFeelingTrace,
     TaskFeelingTrace,

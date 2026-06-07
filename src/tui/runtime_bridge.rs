@@ -1,4 +1,5 @@
 use crate::ap::{Feedback, TeacherMode};
+use crate::gl::GlRequestKind;
 use crate::runtime::{RuntimeObservation, RuntimeTickInput, RuntimeTickTrace, TeacherSignal};
 
 use super::app::AppState;
@@ -45,6 +46,16 @@ pub fn runtime_trace_details(trace: &RuntimeTickTrace) -> Vec<String> {
             trace.feeling_trace.expectation.expectation_gap
         ),
         format!(
+            "modulation: valence={:.2} arousal={:.2} drive_bias={:.2}",
+            trace.modulation_trace.valence,
+            trace.modulation_trace.arousal,
+            trace.modulation_trace.drive_bias
+        ),
+        format!(
+            "anchor: {:?} expectation={:?} actual={:?}",
+            trace.anchor_trace.status, trace.anchor_trace.expectation, trace.anchor_trace.actual
+        ),
+        format!(
             "audit: feedback_visible={} memory_write={} answer_visible={}",
             trace.teacher_audit.feedback_visible_to_learner,
             trace.teacher_audit.memory_write_enabled,
@@ -76,11 +87,20 @@ fn handle_trace(app: &mut AppState, _command: RuntimeTextCommand<'_>) {
 }
 
 fn handle_export_trace(app: &mut AppState, _command: RuntimeTextCommand<'_>) {
+    let plan = app.plan_gl_request(
+        GlRequestKind::ExportTrace,
+        "export runtime trace".to_owned(),
+    );
+    app.execute_gl_plan(plan);
     export_runtime_trace(app);
 }
 
 fn handle_help(app: &mut AppState, _command: RuntimeTextCommand<'_>) {
     push_runtime_help(app);
+}
+
+fn handle_media(app: &mut AppState, _command: RuntimeTextCommand<'_>) {
+    app.plan_reserved_media();
 }
 
 fn train_runtime(app: &mut AppState, observation_text: &str, action: &str) {
@@ -150,6 +170,7 @@ fn push_runtime_help(app: &mut AppState) {
         "/probe <observation>".to_owned(),
         "/trace".to_owned(),
         "/export-trace".to_owned(),
+        "/media".to_owned(),
     ]);
 }
 
@@ -207,7 +228,7 @@ impl FixedRuntimeTextCommand {
     }
 }
 
-const FIXED_TEXT_COMMANDS: [FixedRuntimeTextCommand; 3] = [
+const FIXED_TEXT_COMMANDS: [FixedRuntimeTextCommand; 4] = [
     FixedRuntimeTextCommand {
         text: "/trace",
         kind: RuntimeTextCommandKind::Trace,
@@ -222,6 +243,11 @@ const FIXED_TEXT_COMMANDS: [FixedRuntimeTextCommand; 3] = [
         text: "/help",
         kind: RuntimeTextCommandKind::Help,
         handler: handle_help,
+    },
+    FixedRuntimeTextCommand {
+        text: "/media",
+        kind: RuntimeTextCommandKind::Help,
+        handler: handle_media,
     },
 ];
 
