@@ -17,7 +17,7 @@ pub use reproduction::ReproductionRecord;
 use suite_registry::{build_key_suite_results, sorted_key_suite_registry};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct PaperArtifactBundle {
+pub struct KeySuiteBundle {
     pub results: KeySuiteResults,
     pub claim_matrix: ClaimMatrix,
     pub taint_audit: KeySuiteTaintAudit,
@@ -94,29 +94,25 @@ pub struct ManifestFile {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WrittenPaperArtifact {
+pub struct WrittenKeySuiteBundle {
     pub out_dir: PathBuf,
     pub manifest: ManifestSha256,
 }
 
-pub fn build_paper_artifact_bundle(
+pub fn build_key_suite_bundle(
     experiments: &ExperimentRecords,
     repeat_map: &RepeatMapRecords,
-) -> PaperArtifactBundle {
-    build_paper_artifact_bundle_with_provenance(
-        experiments,
-        repeat_map,
-        ArtifactProvenance::unknown(),
-    )
+) -> KeySuiteBundle {
+    build_key_suite_bundle_with_provenance(experiments, repeat_map, ArtifactProvenance::unknown())
 }
 
-pub fn build_paper_artifact_bundle_with_provenance(
+pub fn build_key_suite_bundle_with_provenance(
     experiments: &ExperimentRecords,
     repeat_map: &RepeatMapRecords,
     provenance: ArtifactProvenance,
-) -> PaperArtifactBundle {
+) -> KeySuiteBundle {
     let suites = build_key_suite_results(experiments, repeat_map);
-    PaperArtifactBundle {
+    KeySuiteBundle {
         results: KeySuiteResults::new(suites),
         claim_matrix: ClaimMatrix::from_registry(),
         taint_audit: KeySuiteTaintAudit::from_records(experiments, repeat_map),
@@ -126,24 +122,22 @@ pub fn build_paper_artifact_bundle_with_provenance(
     }
 }
 
-pub fn write_paper_artifact_bundle(
+pub fn write_key_suite_bundle(
     out_dir: &Path,
-    bundle: &PaperArtifactBundle,
-) -> Result<WrittenPaperArtifact, Box<dyn std::error::Error>> {
+    bundle: &KeySuiteBundle,
+) -> Result<WrittenKeySuiteBundle, Box<dyn std::error::Error>> {
     fs::create_dir_all(out_dir)?;
-    let files = artifact_files(bundle)?;
-    write_artifact_files(out_dir, &files)?;
-    let manifest = build_manifest(&files);
-    write_manifest(out_dir, &manifest)?;
+    let files = key_suite_files(bundle)?;
+    let manifest = write_key_suite_files(out_dir, &files)?;
 
-    Ok(WrittenPaperArtifact {
+    Ok(WrittenKeySuiteBundle {
         out_dir: out_dir.to_path_buf(),
         manifest,
     })
 }
 
-fn artifact_files(
-    bundle: &PaperArtifactBundle,
+fn key_suite_files(
+    bundle: &KeySuiteBundle,
 ) -> Result<Vec<ArtifactFile>, Box<dyn std::error::Error>> {
     Ok(vec![
         ArtifactFile::json("KEY_SUITE_RESULTS.json", &bundle.results)?,
@@ -162,6 +156,47 @@ fn artifact_files(
             ),
         ),
     ])
+}
+
+#[deprecated(note = "use KeySuiteBundle")]
+pub type PaperArtifactBundle = KeySuiteBundle;
+
+#[deprecated(note = "use WrittenKeySuiteBundle")]
+pub type WrittenPaperArtifact = WrittenKeySuiteBundle;
+
+#[deprecated(note = "use build_key_suite_bundle")]
+pub fn build_paper_artifact_bundle(
+    experiments: &ExperimentRecords,
+    repeat_map: &RepeatMapRecords,
+) -> KeySuiteBundle {
+    build_key_suite_bundle(experiments, repeat_map)
+}
+
+#[deprecated(note = "use build_key_suite_bundle_with_provenance")]
+pub fn build_paper_artifact_bundle_with_provenance(
+    experiments: &ExperimentRecords,
+    repeat_map: &RepeatMapRecords,
+    provenance: ArtifactProvenance,
+) -> KeySuiteBundle {
+    build_key_suite_bundle_with_provenance(experiments, repeat_map, provenance)
+}
+
+#[deprecated(note = "use write_key_suite_bundle")]
+pub fn write_paper_artifact_bundle(
+    out_dir: &Path,
+    bundle: &KeySuiteBundle,
+) -> Result<WrittenKeySuiteBundle, Box<dyn std::error::Error>> {
+    write_key_suite_bundle(out_dir, bundle)
+}
+
+fn write_key_suite_files(
+    out_dir: &Path,
+    files: &[ArtifactFile],
+) -> Result<ManifestSha256, Box<dyn std::error::Error>> {
+    write_artifact_files(out_dir, files)?;
+    let manifest = build_manifest(files);
+    write_manifest(out_dir, &manifest)?;
+    Ok(manifest)
 }
 
 fn write_artifact_files(

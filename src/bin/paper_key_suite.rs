@@ -6,7 +6,7 @@ use artificial_psyarch::experiments::local_runner::{
     ExperimentRunConfig, run_all_experiment_records,
 };
 use artificial_psyarch::key_suite::{
-    ArtifactProvenance, build_paper_artifact_bundle_with_provenance, write_paper_artifact_bundle,
+    ArtifactProvenance, build_key_suite_bundle_with_provenance, write_key_suite_bundle,
 };
 use artificial_psyarch::repeat_map::local_runner::{LocalRunConfig, run_local_records};
 
@@ -37,8 +37,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ..LocalRunConfig::default()
     });
     let bundle =
-        build_paper_artifact_bundle_with_provenance(&experiments, &repeat_map, git_provenance());
-    let written = write_paper_artifact_bundle(&config.out_dir, &bundle)?;
+        build_key_suite_bundle_with_provenance(&experiments, &repeat_map, git_provenance());
+    let written = write_key_suite_bundle(&config.out_dir, &bundle)?;
 
     println!(
         "wrote {} with {} manifest entries",

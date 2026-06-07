@@ -3,14 +3,14 @@ use std::fs;
 use artificial_psyarch::experiments::local_runner::{
     ExperimentRunConfig, run_all_experiment_records,
 };
-use artificial_psyarch::key_suite::{build_paper_artifact_bundle, write_paper_artifact_bundle};
+use artificial_psyarch::key_suite::{build_key_suite_bundle, write_key_suite_bundle};
 use artificial_psyarch::repeat_map::local_runner::{LocalRunConfig, run_local_records};
 
 #[test]
 fn key_suite_maps_local_runs_to_eight_suites() {
     let experiments = run_all_experiment_records(ExperimentRunConfig { train_repeats: 8 });
     let repeat_map = run_local_records(&LocalRunConfig::default());
-    let bundle = build_paper_artifact_bundle(&experiments, &repeat_map);
+    let bundle = build_key_suite_bundle(&experiments, &repeat_map);
 
     assert_eq!(bundle.results.schema_id, "canonical_key_suite_local/v0.1");
     assert_eq!(bundle.results.status, "PASS");
@@ -45,14 +45,14 @@ fn key_suite_maps_local_runs_to_eight_suites() {
 fn key_suite_writer_emits_report_claims_results_and_manifest() {
     let experiments = run_all_experiment_records(ExperimentRunConfig { train_repeats: 8 });
     let repeat_map = run_local_records(&LocalRunConfig::default());
-    let bundle = build_paper_artifact_bundle(&experiments, &repeat_map);
+    let bundle = build_key_suite_bundle(&experiments, &repeat_map);
     let out_dir = std::env::temp_dir().join(format!(
         "artificial_psyarch_key_suite_{}",
         std::process::id()
     ));
     let _ = fs::remove_dir_all(&out_dir);
 
-    let written = write_paper_artifact_bundle(&out_dir, &bundle).unwrap();
+    let written = write_key_suite_bundle(&out_dir, &bundle).unwrap();
 
     assert_eq!(written.manifest.files.len(), 7);
     for file_name in [
