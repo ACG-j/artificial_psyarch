@@ -7,8 +7,8 @@
 
 pub mod core;
 pub mod experiments;
+pub mod key_suite;
 pub mod learning;
-pub mod paper_artifact;
 pub mod repeat_map;
 pub mod tui;
 
@@ -25,3 +25,4 @@ pub use experiments::math_fullchain;
 pub use experiments::math_slice;
 pub use experiments::multimodal_revision;
 pub use experiments::sensor_assoc;
+pub use key_suite as paper_artifact;

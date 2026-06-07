@@ -1,3 +1,4 @@
+use linkme::distributed_slice;
 use serde::Serialize;
 
 use crate::core::ap::{AuditTrace, TaintAuditSummary};
@@ -67,10 +68,16 @@ fn representative_snapshots(
     experiments: &ExperimentRecords,
     repeat_map: &RepeatMapRecords,
 ) -> Vec<CaseSnapshot> {
-    SNAPSHOT_SPECS
+    sorted_snapshot_registry()
         .iter()
         .filter_map(|spec| build_snapshot(spec, experiments, repeat_map))
         .collect()
+}
+
+fn sorted_snapshot_registry() -> Vec<&'static SnapshotSpec> {
+    let mut registry = SNAPSHOT_REGISTRY.iter().collect::<Vec<_>>();
+    registry.sort_by_key(|spec| spec.claim_id);
+    registry
 }
 
 fn build_snapshot(
@@ -269,56 +276,54 @@ enum SnapshotSource {
     },
 }
 
-const SNAPSHOT_SPECS: &[SnapshotSpec] = &[
+#[distributed_slice]
+static SNAPSHOT_REGISTRY: [SnapshotSpec] = [..];
+
+#[distributed_slice(SNAPSHOT_REGISTRY)]
+static CORE_001_SNAPSHOT: SnapshotSpec =
+    repeat_map_snapshot_spec("CORE-001", "G1B_RM_STRICT_CORE_BRIDGE", "package_reload");
+
+#[distributed_slice(SNAPSHOT_REGISTRY)]
+static CORE_002_SNAPSHOT: SnapshotSpec =
+    repeat_map_snapshot_spec("CORE-002", "G1A_RM_AP_STYLE", "alpha_holdout");
+
+#[distributed_slice(SNAPSHOT_REGISTRY)]
+static CORE_003_SNAPSHOT: SnapshotSpec = experiment_snapshot_spec("CORE-003", "feature_combo");
+
+#[distributed_slice(SNAPSHOT_REGISTRY)]
+static CORE_004_SNAPSHOT: SnapshotSpec = experiment_snapshot_spec("CORE-004", "count_loop");
+
+#[distributed_slice(SNAPSHOT_REGISTRY)]
+static CORE_005_SNAPSHOT: SnapshotSpec = experiment_snapshot_spec("CORE-005", "sensor_assoc");
+
+#[distributed_slice(SNAPSHOT_REGISTRY)]
+static CORE_006_SNAPSHOT: SnapshotSpec =
+    experiment_snapshot_spec("CORE-006", "math_slice_vertical_division");
+
+#[distributed_slice(SNAPSHOT_REGISTRY)]
+static CORE_007_SNAPSHOT: SnapshotSpec = experiment_snapshot_spec("CORE-007", "math_fullchain");
+
+#[distributed_slice(SNAPSHOT_REGISTRY)]
+static CORE_008_SNAPSHOT: SnapshotSpec =
+    repeat_map_snapshot_spec("CORE-008", "G1B_RM_STRICT_CORE_BRIDGE", "package_reload");
+
+const fn experiment_snapshot_spec(
+    claim_id: &'static str,
+    experiment_id: &'static str,
+) -> SnapshotSpec {
     SnapshotSpec {
-        claim_id: "CORE-001",
-        source: SnapshotSource::RepeatMap {
-            group_id: "G1B_RM_STRICT_CORE_BRIDGE",
-            phase: "package_reload",
-        },
-    },
+        claim_id,
+        source: SnapshotSource::Experiment { experiment_id },
+    }
+}
+
+const fn repeat_map_snapshot_spec(
+    claim_id: &'static str,
+    group_id: &'static str,
+    phase: &'static str,
+) -> SnapshotSpec {
     SnapshotSpec {
-        claim_id: "CORE-002",
-        source: SnapshotSource::RepeatMap {
-            group_id: "G1A_RM_AP_STYLE",
-            phase: "alpha_holdout",
-        },
-    },
-    SnapshotSpec {
-        claim_id: "CORE-003",
-        source: SnapshotSource::Experiment {
-            experiment_id: "feature_combo",
-        },
-    },
-    SnapshotSpec {
-        claim_id: "CORE-004",
-        source: SnapshotSource::Experiment {
-            experiment_id: "count_loop",
-        },
-    },
-    SnapshotSpec {
-        claim_id: "CORE-005",
-        source: SnapshotSource::Experiment {
-            experiment_id: "sensor_assoc",
-        },
-    },
-    SnapshotSpec {
-        claim_id: "CORE-006",
-        source: SnapshotSource::Experiment {
-            experiment_id: "math_slice_vertical_division",
-        },
-    },
-    SnapshotSpec {
-        claim_id: "CORE-007",
-        source: SnapshotSource::Experiment {
-            experiment_id: "math_fullchain",
-        },
-    },
-    SnapshotSpec {
-        claim_id: "CORE-008",
-        source: SnapshotSource::RepeatMap {
-            group_id: "G1B_RM_STRICT_CORE_BRIDGE",
-            phase: "package_reload",
-        },
-    },
-];
+        claim_id,
+        source: SnapshotSource::RepeatMap { group_id, phase },
+    }
+}

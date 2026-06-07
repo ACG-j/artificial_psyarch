@@ -5,7 +5,7 @@ use std::process::Command;
 use artificial_psyarch::experiments::local_runner::{
     ExperimentRunConfig, run_all_experiment_records,
 };
-use artificial_psyarch::paper_artifact::{
+use artificial_psyarch::key_suite::{
     ArtifactProvenance, build_paper_artifact_bundle_with_provenance, write_paper_artifact_bundle,
 };
 use artificial_psyarch::repeat_map::local_runner::{LocalRunConfig, run_local_records};

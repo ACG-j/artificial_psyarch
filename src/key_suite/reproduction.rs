@@ -1,7 +1,7 @@
 use serde::Serialize;
 
 use crate::experiments::records::ExperimentRecords;
-use crate::paper_artifact::ArtifactProvenance;
+use crate::key_suite::ArtifactProvenance;
 use crate::repeat_map::records::Records as RepeatMapRecords;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
