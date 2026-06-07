@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use crate::core::ap::{Feedback, MemoryEvent, MemoryStore, TeacherMode};
+use crate::learning::math::ArithmeticSkill;
 use crate::learning::model::{ArtifactKind, ArtifactRef, Lesson, LessonTask, MaterialStimulus};
 
 #[derive(Debug, Clone)]
@@ -104,7 +105,12 @@ impl LearnableAgent {
     fn recall_action(&self, task: &LessonTask) -> String {
         self.positive_action_ids(task)
             .map(|ids| self.best_action(task, ids))
+            .or_else(|| self.arithmetic_answer(task))
             .unwrap_or_else(|| fallback_response(&task.stimulus).to_owned())
+    }
+
+    fn arithmetic_answer(&self, task: &LessonTask) -> Option<String> {
+        ArithmeticSkill::from_events(&self.actions, self.memory.events()).answer(task)
     }
 
     fn explore_action(&self, task: &LessonTask) -> String {

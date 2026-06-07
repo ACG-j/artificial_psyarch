@@ -1,5 +1,7 @@
 pub mod agent;
 pub mod io;
+pub mod math;
+pub mod math_curriculum;
 pub mod model;
 pub mod protocol;
 pub mod runner;
@@ -9,6 +11,9 @@ pub use agent::{LearnableAgent, LearnedSkillPackage};
 pub use io::{
     LearningIoError, read_learning_request, read_learning_request_text, read_skill_package,
     read_stdin, write_lesson_bundle, write_skill_package, write_stdout,
+};
+pub use math_curriculum::{
+    generated_math_lesson, no_division_math_lesson, probe_answers, probe_lesson,
 };
 pub use model::{
     ArtifactKind, ArtifactRef, FeedbackPolicy, LearningInput, LearningMaterial, LearningSource,
