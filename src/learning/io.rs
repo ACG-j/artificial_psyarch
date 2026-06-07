@@ -1,6 +1,6 @@
 use std::fmt::{Display, Formatter};
 use std::fs;
-use std::io;
+use std::io::{self, Read};
 use std::path::Path;
 
 use serde::{Serialize, de::DeserializeOwned};
@@ -43,6 +43,10 @@ pub fn read_learning_request(
     read_json(path)
 }
 
+pub fn read_learning_request_text(text: &str) -> Result<AgentLearningRequest, LearningIoError> {
+    Ok(serde_json::from_str(text)?)
+}
+
 pub fn write_lesson_bundle<T>(path: impl AsRef<Path>, bundle: &T) -> Result<(), LearningIoError>
 where
     T: Serialize,
@@ -59,6 +63,21 @@ pub fn write_skill_package(
     package: &LearnedSkillPackage,
 ) -> Result<(), LearningIoError> {
     write_json(path, package)
+}
+
+pub fn read_stdin() -> Result<String, LearningIoError> {
+    let mut text = String::new();
+    io::stdin().read_to_string(&mut text)?;
+    Ok(text)
+}
+
+pub fn write_stdout<T>(value: &T) -> Result<(), LearningIoError>
+where
+    T: Serialize,
+{
+    let text = serde_json::to_string_pretty(value)?;
+    println!("{text}");
+    Ok(())
 }
 
 fn read_json<T>(path: impl AsRef<Path>) -> Result<T, LearningIoError>

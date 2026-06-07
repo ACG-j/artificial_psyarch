@@ -6,6 +6,7 @@ use ratatui::widgets::{Block, Borders, List, ListItem, Paragraph, Wrap};
 
 use super::app::{AppState, FocusPane};
 use super::editor::TextInput;
+use super::text::{fit_owned, fit_text};
 
 pub fn render(frame: &mut Frame<'_>, app: &AppState) {
     let layout = AppLayout::new(frame.area(), app);
@@ -158,63 +159,107 @@ fn split_vertical(area: Rect) -> std::rc::Rc<[Rect]> {
 }
 
 fn render_chat(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
-    let lines = app.chat.iter().map(|line| ListItem::new(line.as_str()));
-    frame.render_widget(
-        List::new(lines).block(block(FocusPane::Chat, app.focus)),
-        area,
-    );
+    let width = list_body_width(area);
+    let lines = app
+        .chat
+        .iter()
+        .map(|line| ListItem::new(fit_text(line, width)));
+    frame.render_widget(List::new(lines).block(block(FocusPane::Chat, app)), area);
 }
 
 fn render_queue(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
+    let width = list_body_width(area);
     let items = app.queue.iter().enumerate().map(|(index, input)| {
-        ListItem::new(format!(
-            "{}. {:?} | {:?} | {}",
-            index + 1,
-            input.source,
-            input.feedback_policy,
-            input.goal
+        ListItem::new(fit_owned(
+            format!(
+                "{}. {:?} | {:?} | {}",
+                index + 1,
+                input.source,
+                input.feedback_policy,
+                input.goal
+            ),
+            width,
         ))
     });
-    frame.render_widget(
-        List::new(items).block(block(FocusPane::Queue, app.focus)),
-        area,
-    );
+    frame.render_widget(List::new(items).block(block(FocusPane::Queue, app)), area);
 }
 
 fn render_state(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
     let lines = vec![
         Line::from(vec![
-            Span::styled("focus: ", Style::default().fg(Color::Gray)),
-            Span::raw(app.focus.title()),
+            Span::styled(
+                label(app, "focus: ", "焦点: "),
+                Style::default().fg(Color::Gray),
+            ),
+            Span::raw(app.text().pane_title(app.focus)),
         ]),
-        Line::from(format!("queued lessons: {}", app.queue.len())),
-        Line::from(format!("lesson reports: {}", app.reports.len())),
+        Line::from(label_value(
+            app,
+            "queued lessons",
+            "课程队列",
+            app.queue.len(),
+        )),
+        Line::from(label_value(
+            app,
+            "lesson reports",
+            "课程报告",
+            app.reports.len(),
+        )),
         Line::from(format!(
-            "memory rows: {}",
+            "{}: {}",
+            label(app, "memory rows", "记忆行数"),
             app.learning.agent().memory_rows()
         )),
         Line::from(format!(
-            "runtime ticks: {}",
+            "{}: {}",
+            label(app, "runtime ticks", "runtime ticks"),
             app.runtime.trace_log().entries().len()
         )),
         Line::from(format!(
-            "runtime frames: {}",
+            "{}: {}",
+            label(app, "runtime frames", "runtime frames"),
             app.runtime.memory().frames().len()
         )),
         Line::from(format!(
-            "runtime actions: {}",
+            "{}: {}",
+            label(app, "runtime actions", "runtime actions"),
             app.runtime_actions.join(", ")
         )),
-        Line::from(format!("runtime feeling: {}", latest_runtime_feeling(app))),
-        Line::from(format!("skill file: {}", app.skill_path.display())),
-        Line::from(format!("summary: {}", app.summary)),
-        Line::from("agent bridge: JSON request -> planned lesson -> runner -> report"),
-        Line::from("media outputs: text now, image/audio artifact refs reserved"),
+        Line::from(format!(
+            "{}: {}",
+            label(app, "runtime feeling", "runtime feeling"),
+            latest_runtime_feeling(app)
+        )),
+        Line::from(format!(
+            "{}: {}",
+            label(app, "language", "语言"),
+            app.language.label()
+        )),
+        Line::from(format!(
+            "{}: {}",
+            label(app, "skill file", "技能文件"),
+            app.skill_path.display()
+        )),
+        Line::from(format!(
+            "{}: {}",
+            label(app, "summary", "摘要"),
+            app.summary
+        )),
+        Line::from(label(
+            app,
+            "agent bridge: JSON request -> planned lesson -> runner -> report",
+            "agent 桥接: JSON 请求 -> 课程计划 -> runner -> 报告",
+        )),
+        Line::from(label(
+            app,
+            "media outputs: termwiz render plans for image/audio refs",
+            "媒体输出: termwiz 图像/音频引用渲染计划",
+        )),
     ];
     frame.render_widget(
         Paragraph::new(lines)
             .wrap(Wrap { trim: true })
-            .block(block(FocusPane::State, app.focus)),
+            .block(block(FocusPane::State, app)),
         area,
     );
 }
@@ -234,42 +279,43 @@ fn latest_runtime_feeling(app: &AppState) -> String {
 }
 
 fn render_trace(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
+    let width = list_body_width(area);
     let items = app
         .trace
         .iter()
         .rev()
-        .map(|line| ListItem::new(line.as_str()));
-    frame.render_widget(
-        List::new(items).block(block(FocusPane::Trace, app.focus)),
-        area,
-    );
+        .map(|line| ListItem::new(fit_text(line, width)));
+    frame.render_widget(List::new(items).block(block(FocusPane::Trace, app)), area);
 }
 
 fn render_input(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
-    let input = visible_input_text(app.input.text());
+    let input = visible_input_text(app);
     frame.render_widget(
-        Paragraph::new(input)
-            .wrap(Wrap { trim: false })
-            .block(Block::default().borders(Borders::ALL).title("Input")),
+        Paragraph::new(input).wrap(Wrap { trim: false }).block(
+            Block::default()
+                .borders(Borders::ALL)
+                .title(app.text().input_title()),
+        ),
         area,
     );
 }
 
-fn visible_input_text(input: &str) -> String {
-    if input.is_empty() {
-        "type a lesson goal, Enter to queue".to_owned()
+fn visible_input_text(app: &AppState) -> String {
+    if app.input.is_empty() {
+        app.text().input_placeholder().to_owned()
     } else {
-        input.to_owned()
+        app.input.text().to_owned()
     }
 }
 
 fn render_status(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
-    let artifact_count = app.artifacts.len();
-    let status = format!(
-        "backend=termwiz | focus={} | lessons={} | artifacts={} | Ctrl-Q/C quit",
-        app.focus.title(),
-        app.queue.len(),
-        artifact_count
+    let status = fit_owned(
+        app.text().status_line(
+            app.text().pane_title(app.focus),
+            app.queue.len(),
+            app.artifacts.len(),
+        ),
+        area.width as usize,
     );
     frame.render_widget(Paragraph::new(status).style(Color::DarkGray), area);
 }
@@ -299,8 +345,8 @@ fn input_cursor_position(area: Rect, input: &TextInput) -> Option<Rect> {
     ))
 }
 
-fn block(pane: FocusPane, focus: FocusPane) -> Block<'static> {
-    let style = if pane == focus {
+fn block<'a>(pane: FocusPane, app: &'a AppState) -> Block<'a> {
+    let style = if pane == app.focus {
         Style::default()
             .fg(Color::Cyan)
             .add_modifier(Modifier::BOLD)
@@ -309,8 +355,23 @@ fn block(pane: FocusPane, focus: FocusPane) -> Block<'static> {
     };
     Block::default()
         .borders(Borders::ALL)
-        .title(pane.title())
+        .title(app.text().pane_title(pane))
         .border_style(style)
+}
+
+fn list_body_width(area: Rect) -> usize {
+    area.width.saturating_sub(2).max(1) as usize
+}
+
+fn label<'a>(app: &AppState, en: &'a str, zh: &'a str) -> &'a str {
+    match app.language {
+        super::i18n::UiLanguage::Zh => zh,
+        super::i18n::UiLanguage::En => en,
+    }
+}
+
+fn label_value(app: &AppState, en: &str, zh: &str, value: impl std::fmt::Display) -> String {
+    format!("{}: {value}", label(app, en, zh))
 }
 
 #[cfg(test)]

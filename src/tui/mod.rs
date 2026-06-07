@@ -1,8 +1,10 @@
 pub mod app;
 pub mod editor;
+pub mod i18n;
 pub mod input;
 pub mod render;
 pub mod runtime_bridge;
+pub mod text;
 
 use std::time::Duration;
 

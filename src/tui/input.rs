@@ -21,6 +21,7 @@ pub enum AppCommand {
     ProbeAgent,
     ExportLastReport,
     RunLocalRecords,
+    ToggleLanguage,
     Insert(char),
     StartEscapeSequence,
     Ignore,
@@ -84,7 +85,7 @@ const EDIT_CONTROL_COMMANDS: [(KeyCode, AppCommand); 11] = [
     (KeyCode::Escape, AppCommand::StartEscapeSequence),
 ];
 
-const CONTROL_CHAR_COMMANDS: [(char, AppCommand); 8] = [
+const CONTROL_CHAR_COMMANDS: [(char, AppCommand); 9] = [
     ('q', AppCommand::Quit),
     ('c', AppCommand::Quit),
     ('l', AppCommand::QueueLlmLesson),
@@ -93,6 +94,7 @@ const CONTROL_CHAR_COMMANDS: [(char, AppCommand); 8] = [
     ('p', AppCommand::ProbeAgent),
     ('e', AppCommand::ExportLastReport),
     ('r', AppCommand::RunLocalRecords),
+    ('g', AppCommand::ToggleLanguage),
 ];
 
 fn command_for_key(key: KeyCode, commands: &[(KeyCode, AppCommand)]) -> Option<AppCommand> {
@@ -322,12 +324,20 @@ mod tests {
 
     #[test]
     fn plain_command_letters_are_text() {
-        for c in ['l', 'o', 'x', 'e', 'r'] {
+        for c in ['l', 'o', 'x', 'e', 'r', 'g'] {
             assert_eq!(
                 AppCommand::from_key(key(KeyCode::Char(c))),
                 AppCommand::Insert(c)
             );
         }
+    }
+
+    #[test]
+    fn ctrl_g_toggles_language() {
+        assert_eq!(
+            AppCommand::from_key(modified_key('g', Modifiers::CTRL)),
+            AppCommand::ToggleLanguage
+        );
     }
 
     #[test]

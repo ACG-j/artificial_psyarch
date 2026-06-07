@@ -1,7 +1,10 @@
 use artificial_psyarch::learning::{
     LearnableAgent, LessonRunner, LlmBridge, PlannedLesson, read_learning_request,
-    read_skill_package, write_lesson_bundle, write_skill_package,
+    read_learning_request_text, read_skill_package, read_stdin, write_lesson_bundle,
+    write_skill_package, write_stdout,
 };
+
+const STDIO_PATH: &str = "-";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     if print_help_if_requested() {
@@ -9,7 +12,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     let output = run_cli()?;
-    println!("wrote {output}");
+    if output != STDIO_PATH {
+        println!("wrote {output}");
+    }
     Ok(())
 }
 
@@ -28,7 +33,7 @@ fn run_cli() -> Result<String, Box<dyn std::error::Error>> {
 
 fn run_with_args(args: LearnArgs) -> Result<String, Box<dyn std::error::Error>> {
     let mut agent = args.load_agent()?;
-    let request = read_learning_request(&args.input)?;
+    let request = args.read_request()?;
     let bundle = args.run_request(&mut agent, request);
     args.write_outputs(&agent, &bundle)?;
     Ok(args.output)
@@ -58,6 +63,19 @@ impl LearnArgs {
         }
     }
 
+    fn read_request(
+        &self,
+    ) -> Result<
+        artificial_psyarch::learning::AgentLearningRequest,
+        artificial_psyarch::learning::LearningIoError,
+    > {
+        if self.input == STDIO_PATH {
+            read_learning_request_text(&read_stdin()?)
+        } else {
+            read_learning_request(&self.input)
+        }
+    }
+
     fn run_lesson(
         &self,
         agent: &mut LearnableAgent,
@@ -82,7 +100,11 @@ impl LearnArgs {
         bundle: &LearnBundle,
     ) -> Result<(), artificial_psyarch::learning::LearningIoError> {
         self.save_agent(agent, &bundle.response.lesson.lesson_id)?;
-        write_lesson_bundle(&self.output, bundle)
+        if self.output == STDIO_PATH {
+            write_stdout(bundle)
+        } else {
+            write_lesson_bundle(&self.output, bundle)
+        }
     }
 
     fn save_agent(
@@ -259,7 +281,7 @@ impl std::fmt::Display for LearnArgError {
 impl std::error::Error for LearnArgError {}
 
 fn usage() -> &'static str {
-    "usage: ap_learn --input request.json [--output bundle.json] [--domain name] [--agent-in skill.json] [--agent-out skill.json] [--mode learn|probe]"
+    "usage: ap_learn --input request.json|- [--output bundle.json|-] [--domain name] [--agent-in skill.json] [--agent-out skill.json] [--mode learn|probe]"
 }
 
 impl LearnArgError {

@@ -7,8 +7,8 @@ pub mod session;
 
 pub use agent::{LearnableAgent, LearnedSkillPackage};
 pub use io::{
-    LearningIoError, read_learning_request, read_skill_package, write_lesson_bundle,
-    write_skill_package,
+    LearningIoError, read_learning_request, read_learning_request_text, read_skill_package,
+    read_stdin, write_lesson_bundle, write_skill_package, write_stdout,
 };
 pub use model::{
     ArtifactKind, ArtifactRef, FeedbackPolicy, LearningInput, LearningMaterial, LearningSource,

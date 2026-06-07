@@ -11,6 +11,7 @@ use ratatui::termwiz::input::InputEvent;
 use std::path::PathBuf;
 
 use super::editor::TextInput;
+use super::i18n::{UiLanguage, UiText};
 use super::input::{AppCommand, InputFilter};
 use super::runtime_bridge::{apply_text_command_line, default_runtime_actions};
 
@@ -52,6 +53,7 @@ pub struct AppState {
     pub runtime_traces: Vec<RuntimeTickTrace>,
     pub runtime_actions: Vec<String>,
     pub gl: GlOrchestrator,
+    pub language: UiLanguage,
     pub skill_path: PathBuf,
     pub should_quit: bool,
 }
@@ -60,24 +62,24 @@ impl AppState {
     pub fn new() -> Self {
         let skill_path = PathBuf::from(DEFAULT_SKILL_PATH);
         let (learning, persistence_trace) = load_learning_session(&skill_path);
+        let language = UiLanguage::detect();
+        let text = UiText::new(language);
         Self {
             focus: FocusPane::Chat,
             input: TextInput::default(),
-            chat: vec![
-                "AP TUI learning console".to_owned(),
-                "Enter: queue lesson | Ctrl-P: probe | Ctrl-L: llm | Ctrl-O: import | Ctrl-X: run | Ctrl-E: export | Ctrl-R: records | Tab: focus | Ctrl-Q/C: quit".to_owned(),
-            ],
+            chat: vec![text.app_title().to_owned(), text.help_line().to_owned()],
             queue: Vec::new(),
             reports: Vec::new(),
-            trace: initial_trace(persistence_trace),
+            trace: initial_trace(persistence_trace, text),
             artifacts: reserved_media_artifacts(),
-            summary: "No experiment run yet".to_owned(),
+            summary: text.no_experiment_yet().to_owned(),
             input_filter: InputFilter::default(),
             learning,
             runtime: APV21Runtime::default(),
             runtime_traces: Vec::new(),
             runtime_actions: default_runtime_actions(),
             gl: GlOrchestrator::default(),
+            language,
             skill_path,
             should_quit: false,
         }
@@ -93,7 +95,7 @@ impl AppState {
     }
 
     pub fn handle_resize(&mut self) {
-        self.trace.push("terminal resized".to_owned());
+        self.trace.push(self.text().resized().to_owned());
     }
 
     fn handle_command(&mut self, command: AppCommand, input_width: usize) {
@@ -109,9 +111,19 @@ impl AppState {
         match command {
             AppCommand::Quit => self.should_quit = true,
             AppCommand::NextFocus => self.focus = self.focus.next(),
+            AppCommand::ToggleLanguage => self.toggle_language(),
             _ => return false,
         }
         true
+    }
+
+    pub fn text(&self) -> UiText {
+        UiText::new(self.language)
+    }
+
+    fn toggle_language(&mut self) {
+        self.language = self.language.toggle();
+        self.chat.push(self.text().language_switched());
     }
 
     fn apply_queue_command(&mut self, command: AppCommand) -> bool {
@@ -172,9 +184,9 @@ impl AppState {
         let request =
             AgentLearningRequest::user_text(format!("tui-{}", self.queue.len()), goal.clone());
         self.queue_response(PlannedLesson.plan_lesson(request));
-        self.chat.push(format!("user lesson queued: {goal}"));
+        self.chat.push(self.text().queued_lesson(&goal));
         self.trace
-            .push("queued user-scored feedback-only lesson".to_owned());
+            .push(self.text().queued_feedback_lesson().to_owned());
     }
 
     fn enqueue_llm_lesson(&mut self) {
@@ -204,7 +216,7 @@ impl AppState {
         });
         self.queue.push(response.lesson);
         self.trace.extend(response.notes);
-        self.chat.push("llm lesson adapter queued".to_owned());
+        self.chat.push(self.text().llm_lesson_queued().to_owned());
         self.trace
             .push("LLM role: curriculum/feedback helper, not teacher-off answer path".to_owned());
     }
@@ -314,7 +326,9 @@ impl AppState {
     fn export_last_report(&mut self) {
         match self.reports.last().cloned() {
             Some(report) => self.write_last_report(report),
-            None => self.trace.push("no lesson report to export".to_owned()),
+            None => self
+                .trace
+                .push(self.text().no_report_to_export().to_owned()),
         }
     }
 
@@ -358,11 +372,11 @@ fn load_learning_session(path: &PathBuf) -> (LearningSession, String) {
     }
 }
 
-fn initial_trace(persistence_trace: String) -> Vec<String> {
+fn initial_trace(persistence_trace: String, text: UiText) -> Vec<String> {
     vec![
-        "teacher-off phases are audited for no feedback and no memory writes".to_owned(),
+        text.teacher_off_audit().to_owned(),
         persistence_trace,
-        "runtime commands: /train obs => action | /probe obs | /trace | /export-trace".to_owned(),
+        text.runtime_commands().to_owned(),
     ]
 }
 
@@ -456,14 +470,6 @@ const FOCUS_PANES: [FocusPane; 5] = [
     FocusPane::Artifacts,
 ];
 
-const FOCUS_TITLES: [&str; 5] = [
-    "Chat",
-    "Learning Queue",
-    "AP State",
-    "Trace / Audit",
-    "Artifacts",
-];
-
 impl FocusPane {
     fn next(self) -> Self {
         let current = FOCUS_PANES
@@ -473,11 +479,7 @@ impl FocusPane {
         FOCUS_PANES[(current + 1) % FOCUS_PANES.len()]
     }
 
-    pub fn title(self) -> &'static str {
-        FOCUS_TITLES[self.index()]
-    }
-
-    fn index(self) -> usize {
+    pub(crate) fn index(self) -> usize {
         FOCUS_PANES
             .iter()
             .position(|pane| *pane == self)

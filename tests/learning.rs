@@ -3,8 +3,8 @@ use artificial_psyarch::learning::{
     AgentLearningRequest, ArtifactKind, ArtifactRef, FeedbackPolicy, HoldoutSplit, LearnableAgent,
     LearningInput, LearningIntent, LearningMaterial, LearningSession, LearningSource, LessonRunner,
     LessonTask, LlmAdapter, LlmBridge, MaterialStimulus, MediaOutput, PlannedLesson, SkillReport,
-    SkillReportStatus, ToolTranslationRequest, read_learning_request, read_skill_package,
-    write_lesson_bundle, write_skill_package,
+    SkillReportStatus, ToolTranslationRequest, read_learning_request, read_learning_request_text,
+    read_skill_package, write_lesson_bundle, write_skill_package,
 };
 use artificial_psyarch::skill_registry::SkillBoundary;
 
@@ -325,6 +325,18 @@ fn learning_request_json_can_be_imported_and_bundle_exported() {
 
     write_lesson_bundle(bundle_path, &report).unwrap();
     assert!(std::fs::metadata(bundle_path).unwrap().is_file());
+}
+
+#[test]
+fn external_agent_can_submit_learning_request_as_json_text() {
+    let request = AgentLearningRequest::user_text("agent-stdio-0", "learn from stdin json");
+    let json = serde_json::to_string(&request).unwrap();
+
+    let imported = read_learning_request_text(&json).unwrap();
+    let response = PlannedLesson.plan_lesson(imported);
+
+    assert_eq!(response.request_id, "agent-stdio-0");
+    assert!(response.lesson.is_trainable());
 }
 
 fn shape_lesson(id: &str, mode: TeacherMode) -> artificial_psyarch::learning::Lesson {
