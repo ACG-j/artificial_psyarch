@@ -1,0 +1,161 @@
+# artificial_psyarch
+
+一个用 Rust 写的人工心智架构原型。现在它还不是一个完整智能体，更像是一套可跑、可测、可慢慢加能力的 AP-Core 实验台。
+
+目前重点在这些事：
+
+- 复现论文里的核心闭环：预测、行动、反馈、记忆、教师开关、审计。
+- 做本地实验，不依赖线上 API 也能验证能力切片。
+- 给外部 agent / LLM 留学习接口，让它们可以提交训练材料或 probe 请求。
+- 提供一个 TUI 入口，后面用来做人机交互、训练、对话和多模态输出。
+
+## 现在能做什么
+
+已经有的能力大概是：
+
+- AP-Core 基础运行结构。
+- TeacherOn / TeacherOff / Fade 等教师模式。
+- 反馈记忆和技能包导入导出。
+- 本地实验记录和论文 key suite 输出。
+- TUI 交互入口，支持中英文界面切换、输入过滤、基本训练/探针命令。
+- 外部 agent 可通过 JSON 调用 `ap_learn`。
+- 生成数学训练闭环：能从四则运算样本里学到运算符，并对未见过的新题做有限泛化。
+
+注意：现在的“学习”是白箱、可审计的工程闭环，不是大模型式的开放世界学习。它能在已经实现的能力切片里泛化，但不能直接当通用数学模型或通用聊天模型用。
+
+## 快速运行
+
+需要 Rust 工具链，项目使用 edition 2024。
+
+```bash
+cargo run
+```
+
+`Cargo.toml` 里默认运行的是 `ap_tui`，所以这等价于：
+
+```bash
+cargo run --bin ap_tui
+```
+
+Release 运行：
+
+```bash
+cargo run --release
+```
+
+## 常用命令
+
+跑全部测试：
+
+```bash
+cargo test
+```
+
+检查代码：
+
+```bash
+cargo check
+cargo clippy --all-targets --all-features -- -D warnings
+cargo crap
+```
+
+生成基础数学学习报告：
+
+```bash
+cargo run --bin generated_math_report
+```
+
+报告会写到：
+
+```text
+outputs/generated_math_training_report.md
+```
+
+跑本地论文相关实验：
+
+```bash
+cargo run --bin experiments_local
+cargo run --bin paper_key_suite
+```
+
+## 外部 agent 怎么调用
+
+外部 agent 可以用 `ap_learn` 走 JSON 输入输出：
+
+```bash
+cargo run --bin ap_learn -- \
+  --input request.json \
+  --output target/ap-learning-bundle.json \
+  --domain demo \
+  --agent-out target/demo-skill.json \
+  --mode learn
+```
+
+之后可以加载同一个技能包做 probe：
+
+```bash
+cargo run --bin ap_learn -- \
+  --input probe.json \
+  --output target/ap-probe-bundle.json \
+  --domain demo \
+  --agent-in target/demo-skill.json \
+  --mode probe
+```
+
+也支持用 `-` 从 stdin/stdout 走管道：
+
+```bash
+cat request.json | cargo run --bin ap_learn -- --input - --output -
+```
+
+## 目录结构
+
+```text
+src/core/          AP-Core、预测、运行时、技能注册等基础结构
+src/learning/      学习请求、课程、agent、报告、技能包读写
+src/experiments/   论文相关实验切片
+src/repeat_map/    repeat map 相关实现和本地记录
+src/gl/            面向外部 agent / 工具 / 媒体输出的胶水层
+src/tui/           终端交互界面
+src/bin/           可执行入口
+tests/             集成测试和能力闭环测试
+docs/              论文和笔记，本仓库默认不强制纳入输出文件
+outputs/           本地生成的报告，通常不进 git
+```
+
+## 目前的数学闭环状态
+
+可以运行：
+
+```bash
+cargo run --bin generated_math_report
+```
+
+当前报告验证的是：
+
+- TeacherOn 训练写入记忆。
+- TeacherOff holdout 不写记忆。
+- 学过 `+ - * /` 后，可以回答未见过的新表达式。
+- 技能包保存再加载后，仍然能回答未见题。
+- 未训练过的运算符不会强行猜答案。
+
+这说明“生成基础数学”这条能力链已经闭环，但范围仍然有限：表达式格式目前是类似 `9 + 4` 这种简单文本，泛化依据是已奖励样本中出现过的运算符。
+
+## 开发习惯
+
+提交前建议至少跑：
+
+```bash
+cargo fmt --check
+cargo check
+cargo test
+cargo clippy --all-targets --all-features -- -D warnings
+```
+
+如果改了实验、报告、学习逻辑，也跑：
+
+```bash
+cargo crap
+```
+
+这个项目比较容易长成“大文件”，所以新增功能尽量按功能放模块里，不要把所有逻辑堆到一个入口文件里。
