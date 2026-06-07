@@ -16,7 +16,8 @@ pub use model::{
 };
 pub use protocol::{
     AgentLearningRequest, AgentLearningResponse, AgentMessage, ConversationTurn, HoldoutSpec,
-    HoldoutSplit, LearningIntent, LlmBridge, MediaOutput, PlannedLesson,
+    HoldoutSplit, LearningIntent, LlmAdapter, LlmBridge, LlmSafetyReview, MediaOutput,
+    PlannedLesson, ToolTranslationPlan, ToolTranslationRequest,
 };
 pub use runner::{LessonRunReport, LessonRunner};
 pub use session::{LearningSession, lesson_task_response, reserved_media_artifacts};

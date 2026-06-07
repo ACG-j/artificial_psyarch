@@ -2,6 +2,7 @@ pub mod app;
 pub mod editor;
 pub mod input;
 pub mod render;
+pub mod runtime_bridge;
 
 use std::time::Duration;
 

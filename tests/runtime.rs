@@ -111,6 +111,39 @@ fn runtime_prediction_validation_reports_matched_successor() {
 }
 
 #[test]
+fn runtime_feeling_trace_exposes_auditable_channels() {
+    let mut runtime = APV21Runtime::default();
+    let observation = RuntimeObservation::new("math", "count", ["quantity::n=3"]);
+    runtime.train_feedback(observation.clone(), "answer_three", Feedback::Reward);
+
+    let trace = runtime.tick(RuntimeTickInput {
+        observation,
+        actions: vec!["answer_three".to_owned()],
+        teacher: TeacherSignal::new(TeacherMode::TeacherOff),
+        feedback: None,
+        actual_successor: Some("feedback::Reward".to_owned()),
+    });
+
+    assert_eq!(trace.feeling_trace.channels.quantity_grasp, 1.0);
+    assert!(trace.feeling_trace.expectation.satisfaction > 0.0);
+    assert!(trace.feeling_trace.task.fulfillment > 0.0);
+    assert!(
+        trace
+            .feeling_trace
+            .positive_components
+            .iter()
+            .any(|component| component.name == "expectation_satisfaction")
+    );
+    assert!(
+        trace
+            .feeling_trace
+            .negative_components
+            .iter()
+            .any(|component| component.name == "computation_pressure")
+    );
+}
+
+#[test]
 fn runtime_teacher_action_bias_is_stripped_outside_teacher_on() {
     let observation = RuntimeObservation::new("door", "closed", ["sensor::handle"]);
     let actions = vec!["pull".to_owned(), "push".to_owned()];

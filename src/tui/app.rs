@@ -2,14 +2,16 @@ use crate::ap::TeacherMode;
 use crate::experiments::local_runner::{ExperimentRunConfig, run_all_experiment_records};
 use crate::learning::{
     AgentLearningRequest, ArtifactRef, FeedbackPolicy, LearningInput, LearningMaterial,
-    LearningSession, LearningSource, Lesson, LessonRunReport, LlmBridge, PlannedLesson,
+    LearningSession, LearningSource, Lesson, LessonRunReport, LlmAdapter, LlmBridge, PlannedLesson,
     read_learning_request, reserved_media_artifacts, write_lesson_bundle,
 };
+use crate::runtime::{APV21Runtime, RuntimeTickTrace};
 use ratatui::termwiz::input::InputEvent;
 use std::path::PathBuf;
 
 use super::editor::TextInput;
 use super::input::{AppCommand, InputFilter};
+use super::runtime_bridge::{apply_text_command_line, default_runtime_actions};
 
 type CursorAction = fn(&mut TextInput, usize);
 type AppAction = fn(&mut AppState);
@@ -45,6 +47,9 @@ pub struct AppState {
     pub summary: String,
     pub input_filter: InputFilter,
     pub learning: LearningSession,
+    pub runtime: APV21Runtime,
+    pub runtime_traces: Vec<RuntimeTickTrace>,
+    pub runtime_actions: Vec<String>,
     pub skill_path: PathBuf,
     pub should_quit: bool,
 }
@@ -67,6 +72,9 @@ impl AppState {
             summary: "No experiment run yet".to_owned(),
             input_filter: InputFilter::default(),
             learning,
+            runtime: APV21Runtime::default(),
+            runtime_traces: Vec::new(),
+            runtime_actions: default_runtime_actions(),
             skill_path,
             should_quit: false,
         }
@@ -145,17 +153,25 @@ impl AppState {
 
     fn enqueue_user_lesson(&mut self) {
         self.input_filter.flush_pending_text(&mut self.input);
-        let goal = self.input.text().trim().to_owned();
-        if goal.is_empty() {
+        let text = self.input.text().trim().to_owned();
+        if text.is_empty() {
             return;
         }
+        if apply_text_command_line(self, &text) {
+            self.input.clear();
+            return;
+        }
+        self.queue_user_lesson_goal(text);
+        self.input.clear();
+    }
+
+    fn queue_user_lesson_goal(&mut self, goal: String) {
         let request =
             AgentLearningRequest::user_text(format!("tui-{}", self.queue.len()), goal.clone());
         self.queue_response(PlannedLesson.plan_lesson(request));
         self.chat.push(format!("user lesson queued: {goal}"));
         self.trace
             .push("queued user-scored feedback-only lesson".to_owned());
-        self.input.clear();
     }
 
     fn enqueue_llm_lesson(&mut self) {
@@ -171,8 +187,20 @@ impl AppState {
             TeacherMode::FeedbackOnly,
             FeedbackPolicy::LlmScored,
         );
-        self.queue
-            .push(input.into_lesson(format!("llm-{}", self.queue.len())));
+        let response = PlannedLesson.generate_curriculum(AgentLearningRequest {
+            request_id: format!("llm-{}", self.queue.len()),
+            source: input.source,
+            intent: crate::learning::LearningIntent::Learn,
+            goal: input.goal,
+            material: input.material,
+            teacher_mode: input.teacher_mode,
+            feedback_policy: input.feedback_policy,
+            holdout: crate::learning::HoldoutSpec::default(),
+            desired_outputs: vec![crate::learning::MediaOutput::Text],
+            conversation: Vec::new(),
+        });
+        self.queue.push(response.lesson);
+        self.trace.extend(response.notes);
         self.chat.push("llm lesson adapter queued".to_owned());
         self.trace
             .push("LLM role: curriculum/feedback helper, not teacher-off answer path".to_owned());
@@ -293,6 +321,7 @@ fn initial_trace(persistence_trace: String) -> Vec<String> {
     vec![
         "teacher-off phases are audited for no feedback and no memory writes".to_owned(),
         persistence_trace,
+        "runtime commands: /train obs => action | /probe obs | /trace | /export-trace".to_owned(),
     ]
 }
 
@@ -412,5 +441,20 @@ impl FocusPane {
             .iter()
             .position(|pane| *pane == self)
             .unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plain_text_still_queues_lesson() {
+        let mut app = AppState::new();
+
+        app.queue_user_lesson_goal("learn shape".to_owned());
+
+        assert_eq!(app.queue.len(), 1);
+        assert!(app.runtime_traces.is_empty());
     }
 }

@@ -182,6 +182,7 @@ impl PredictionPackage {
     }
 }
 
+#[repr(usize)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CognitiveFeelingKind {
     Grasp,

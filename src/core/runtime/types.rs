@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::core::ap::{AuditTrace, Feedback, TeacherMode};
 use crate::core::prediction::CognitiveFeeling;
 
+use super::RuntimeFeelingTrace;
 use super::memory::{MemorySnapshot, RuntimePredictionTrace};
 use super::validation::PredictionValidationTrace;
 
@@ -136,6 +137,7 @@ pub struct RuntimeTickTrace {
     pub prediction: RuntimePredictionTrace,
     pub prediction_validation: PredictionValidationTrace,
     pub feeling: CognitiveFeeling,
+    pub feeling_trace: RuntimeFeelingTrace,
     pub teacher_audit: AuditTrace,
     pub feedback_written: bool,
     pub memory_frame_written: bool,

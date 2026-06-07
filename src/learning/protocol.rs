@@ -180,6 +180,55 @@ pub trait LlmBridge {
     fn plan_lesson(&self, request: AgentLearningRequest) -> AgentLearningResponse;
 }
 
+pub trait LlmAdapter {
+    fn generate_curriculum(&self, request: AgentLearningRequest) -> AgentLearningResponse;
+
+    fn review_safety(&self, request: &AgentLearningRequest) -> LlmSafetyReview;
+
+    fn translate_tool_request(&self, request: ToolTranslationRequest) -> ToolTranslationPlan;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LlmSafetyReview {
+    pub approved: bool,
+    pub teacher_off_answer_leak_risk: bool,
+    pub notes: Vec<String>,
+}
+
+impl LlmSafetyReview {
+    pub fn approved(notes: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self {
+            approved: true,
+            teacher_off_answer_leak_risk: false,
+            notes: notes.into_iter().map(Into::into).collect(),
+        }
+    }
+
+    pub fn rejected_for_teacher_off_leak(note: impl Into<String>) -> Self {
+        Self {
+            approved: false,
+            teacher_off_answer_leak_risk: true,
+            notes: vec![note.into()],
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolTranslationRequest {
+    pub request_id: String,
+    pub user_text: String,
+    pub allowed_tools: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolTranslationPlan {
+    pub request_id: String,
+    pub tool_name: Option<String>,
+    pub arguments_json: serde_json::Value,
+    pub requires_confirmation: bool,
+    pub notes: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentLearningResponse {
     pub request_id: String,
@@ -207,5 +256,62 @@ impl LlmBridge for PlannedLesson {
     fn plan_lesson(&self, request: AgentLearningRequest) -> AgentLearningResponse {
         let lesson_id = format!("lesson-{}", request.request_id);
         AgentLearningResponse::from_request(request, lesson_id)
+    }
+}
+
+impl LlmAdapter for PlannedLesson {
+    fn generate_curriculum(&self, request: AgentLearningRequest) -> AgentLearningResponse {
+        let safety = self.review_safety(&request);
+        if safety.approved {
+            let mut response = self.plan_lesson(request);
+            response.notes.extend(safety.notes);
+            response
+        } else {
+            rejected_lesson_response(request, safety.notes)
+        }
+    }
+
+    fn review_safety(&self, request: &AgentLearningRequest) -> LlmSafetyReview {
+        if request.teacher_mode == TeacherMode::TeacherOff && request.intent.writes_memory() {
+            return LlmSafetyReview::rejected_for_teacher_off_leak(
+                "teacher-off request must not write AP memory",
+            );
+        }
+        LlmSafetyReview::approved([
+            "llm output is curriculum/tool proposal only",
+            "teacher-off answer path remains audited",
+        ])
+    }
+
+    fn translate_tool_request(&self, request: ToolTranslationRequest) -> ToolTranslationPlan {
+        ToolTranslationPlan {
+            request_id: request.request_id,
+            tool_name: request.allowed_tools.first().cloned(),
+            arguments_json: serde_json::json!({ "text": request.user_text }),
+            requires_confirmation: true,
+            notes: vec!["mock adapter requires explicit confirmation".to_owned()],
+        }
+    }
+}
+
+fn rejected_lesson_response(
+    request: AgentLearningRequest,
+    notes: Vec<String>,
+) -> AgentLearningResponse {
+    AgentLearningResponse {
+        request_id: request.request_id,
+        lesson: LearningInput::new(
+            LearningSource::Llm {
+                provider: "adapter".to_owned(),
+                model: "mock".to_owned(),
+            },
+            LearningMaterial::text("rejected unsafe teacher-off learning request"),
+            "rejected",
+            TeacherMode::TeacherOff,
+            FeedbackPolicy::NoFeedback,
+        )
+        .into_lesson("lesson-rejected"),
+        notes,
+        artifacts: Vec::new(),
     }
 }

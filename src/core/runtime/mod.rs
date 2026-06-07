@@ -1,3 +1,4 @@
+mod feeling;
 mod memory;
 mod observatory;
 mod planner;
@@ -98,6 +99,13 @@ impl APV21Runtime {
             &prediction.package,
             input.actual_successor.as_deref(),
         );
+        let feeling_trace = RuntimeFeelingTrace::from_tick(
+            &input,
+            &r_state,
+            &prediction,
+            &prediction_validation,
+            feeling.clone(),
+        );
         let memory_snapshot = self.write_memory_frame(&input, selected_action.as_deref());
         let teacher_audit = AuditTrace::for_mode(input.teacher.mode);
 
@@ -108,6 +116,7 @@ impl APV21Runtime {
             prediction,
             prediction_validation,
             feeling,
+            feeling_trace,
             teacher_audit,
             feedback_written: input.feedback.is_some(),
             memory_frame_written: memory_snapshot.is_some(),
@@ -177,3 +186,7 @@ fn feedback_key(feedback: crate::core::ap::Feedback) -> &'static str {
         crate::core::ap::Feedback::Punishment => "feedback::Punishment",
     }
 }
+pub use feeling::{
+    ExpectationPressureTrace, FeelingChannelsTrace, FeelingComponentTrace, RuntimeFeelingTrace,
+    TaskFeelingTrace,
+};

@@ -193,6 +193,19 @@ fn render_state(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
             "memory rows: {}",
             app.learning.agent().memory_rows()
         )),
+        Line::from(format!(
+            "runtime ticks: {}",
+            app.runtime.trace_log().entries().len()
+        )),
+        Line::from(format!(
+            "runtime frames: {}",
+            app.runtime.memory().frames().len()
+        )),
+        Line::from(format!(
+            "runtime actions: {}",
+            app.runtime_actions.join(", ")
+        )),
+        Line::from(format!("runtime feeling: {}", latest_runtime_feeling(app))),
         Line::from(format!("skill file: {}", app.skill_path.display())),
         Line::from(format!("summary: {}", app.summary)),
         Line::from("agent bridge: JSON request -> planned lesson -> runner -> report"),
@@ -204,6 +217,20 @@ fn render_state(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
             .block(block(FocusPane::State, app.focus)),
         area,
     );
+}
+
+fn latest_runtime_feeling(app: &AppState) -> String {
+    app.runtime_traces
+        .last()
+        .map(|trace| {
+            format!(
+                "{:?} pressure={:.2} gap={:.2}",
+                trace.feeling.kind,
+                trace.feeling_trace.channels.computation_pressure,
+                trace.feeling_trace.expectation.expectation_gap
+            )
+        })
+        .unwrap_or_else(|| "none".to_owned())
 }
 
 fn render_trace(frame: &mut Frame<'_>, area: Rect, app: &AppState) {

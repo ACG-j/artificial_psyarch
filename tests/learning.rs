@@ -2,9 +2,9 @@ use artificial_psyarch::ap::{Feedback, TeacherMode};
 use artificial_psyarch::learning::{
     AgentLearningRequest, ArtifactKind, ArtifactRef, FeedbackPolicy, HoldoutSplit, LearnableAgent,
     LearningInput, LearningIntent, LearningMaterial, LearningSession, LearningSource, LessonRunner,
-    LessonTask, LlmBridge, MaterialStimulus, MediaOutput, PlannedLesson, SkillReport,
-    SkillReportStatus, read_learning_request, read_skill_package, write_lesson_bundle,
-    write_skill_package,
+    LessonTask, LlmAdapter, LlmBridge, MaterialStimulus, MediaOutput, PlannedLesson, SkillReport,
+    SkillReportStatus, ToolTranslationRequest, read_learning_request, read_skill_package,
+    write_lesson_bundle, write_skill_package,
 };
 use artificial_psyarch::skill_registry::SkillBoundary;
 
@@ -105,6 +105,47 @@ fn external_agent_request_plans_and_runs_lesson() {
     assert_eq!(report.holdout_attempts.len(), 1);
     assert_eq!(report.skill_report.holdout_accuracy(), 1.0);
     assert_eq!(report.holdout_attempts[0].response, "ClassifyRedCircle");
+}
+
+#[test]
+fn llm_adapter_generates_curriculum_with_safety_notes() {
+    let request = AgentLearningRequest::user_text("llm-safe", "learn relation words");
+    let response = PlannedLesson.generate_curriculum(request);
+
+    assert_eq!(response.request_id, "llm-safe");
+    assert!(response.lesson.is_trainable());
+    assert!(
+        response
+            .notes
+            .iter()
+            .any(|note| note.contains("curriculum"))
+    );
+}
+
+#[test]
+fn llm_adapter_rejects_teacher_off_memory_write() {
+    let mut request = AgentLearningRequest::user_text("llm-unsafe", "leak answer");
+    request.teacher_mode = TeacherMode::TeacherOff;
+
+    let review = PlannedLesson.review_safety(&request);
+    let response = PlannedLesson.generate_curriculum(request);
+
+    assert!(!review.approved);
+    assert!(review.teacher_off_answer_leak_risk);
+    assert!(!response.lesson.is_trainable());
+}
+
+#[test]
+fn llm_adapter_translates_tool_request_with_confirmation() {
+    let plan = PlannedLesson.translate_tool_request(ToolTranslationRequest {
+        request_id: "tool-0".to_owned(),
+        user_text: "export runtime trace".to_owned(),
+        allowed_tools: vec!["export_trace".to_owned()],
+    });
+
+    assert_eq!(plan.tool_name.as_deref(), Some("export_trace"));
+    assert!(plan.requires_confirmation);
+    assert_eq!(plan.arguments_json["text"], "export runtime trace");
 }
 
 #[test]
