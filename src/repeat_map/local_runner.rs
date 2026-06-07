@@ -74,7 +74,7 @@ pub fn run_local_records(config: &LocalRunConfig) -> Records {
         group_aggregates: aggregate_groups(&seed_summaries),
         seed_summaries,
         real_llm_call_count: 0,
-        total_tokens: 0,
+        total_posting_labels: 0,
         validation_passed: validation_errors.is_empty(),
         error_count: validation_errors.len(),
     };
@@ -193,7 +193,7 @@ where
         real_llm_call_count: 0,
         api_error_count: 0,
         parse_failure_count: 0,
-        token_count: 0,
+        posting_label_count: 0,
         tool_call_count: 0,
         memory_rows_final: participant.memory_len(),
     };
@@ -273,7 +273,7 @@ where
                 event_index: *event_index,
                 phase,
                 round_index,
-                context_token: context_token(world.context()),
+                context_label: context_label(world.context()),
                 state_id: state.id.clone(),
                 features: state.into(),
                 selected_action,
@@ -295,7 +295,7 @@ where
         .collect()
 }
 
-fn context_token(context: &str) -> &'static str {
+fn context_label(context: &str) -> &'static str {
     match context {
         "alpha" => "alpha",
         "beta" => "beta",

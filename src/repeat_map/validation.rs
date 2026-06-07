@@ -49,7 +49,7 @@ fn has_non_local_cost(summary: &SeedSummary) -> bool {
     summary.real_llm_call_count != 0
         || summary.api_error_count != 0
         || summary.parse_failure_count != 0
-        || summary.token_count != 0
+        || summary.posting_label_count != 0
         || summary.tool_call_count != 0
 }
 

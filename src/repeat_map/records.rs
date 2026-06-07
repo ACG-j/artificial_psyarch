@@ -50,7 +50,7 @@ pub struct EventRecord {
     pub event_index: usize,
     pub phase: &'static str,
     pub round_index: Option<usize>,
-    pub context_token: &'static str,
+    pub context_label: &'static str,
     pub state_id: String,
     pub features: PublicFeatures,
     pub selected_action: Action,
@@ -109,7 +109,7 @@ pub struct SeedSummary {
     pub real_llm_call_count: usize,
     pub api_error_count: usize,
     pub parse_failure_count: usize,
-    pub token_count: usize,
+    pub posting_label_count: usize,
     pub tool_call_count: usize,
     pub memory_rows_final: usize,
 }
@@ -119,7 +119,7 @@ pub struct Summary {
     pub seed_summaries: Vec<SeedSummary>,
     pub group_aggregates: Vec<GroupAggregate>,
     pub real_llm_call_count: usize,
-    pub total_tokens: usize,
+    pub total_posting_labels: usize,
     pub validation_passed: bool,
     pub error_count: usize,
 }
@@ -133,7 +133,7 @@ pub struct GroupAggregate {
     pub real_llm_call_count: usize,
     pub api_error_count: usize,
     pub parse_failure_count: usize,
-    pub token_count: usize,
+    pub posting_label_count: usize,
     pub tool_call_count: usize,
 }
 

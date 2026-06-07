@@ -34,7 +34,10 @@ pub fn aggregate_groups(seed_summaries: &[SeedSummary]) -> Vec<GroupAggregate> {
                     .iter()
                     .map(|summary| summary.parse_failure_count)
                     .sum(),
-                token_count: summaries.iter().map(|summary| summary.token_count).sum(),
+                posting_label_count: summaries
+                    .iter()
+                    .map(|summary| summary.posting_label_count)
+                    .sum(),
                 tool_call_count: summaries
                     .iter()
                     .map(|summary| summary.tool_call_count)

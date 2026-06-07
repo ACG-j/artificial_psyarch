@@ -300,14 +300,14 @@ fn runtime_observation(text: &str) -> RuntimeObservation {
 fn stable_state_id(text: &str) -> String {
     text.split_whitespace()
         .next()
-        .filter(|token| !token.is_empty())
+        .filter(|part| !part.is_empty())
         .unwrap_or("input")
         .to_owned()
 }
 
 fn observation_items(text: &str) -> Vec<String> {
     text.split_whitespace()
-        .map(|token| format!("text::{token}"))
+        .map(|part| format!("text::{part}"))
         .collect()
 }
 
