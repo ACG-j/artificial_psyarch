@@ -1,10 +1,15 @@
 mod memory;
+mod observatory;
 mod planner;
 mod state;
 mod types;
 mod validation;
 
-pub use memory::{MemorySnapshot, RuntimeMemoryStore, RuntimePredictionTrace};
+pub use memory::{
+    BnRecallTrace, BnTrace, CandidateSource, CstarCandidateTrace, CstarTrace, MemorySnapshot,
+    RecallCandidate, RuntimeMemoryStore, RuntimePredictionTrace,
+};
+pub use observatory::{RuntimeTraceEntry, RuntimeTraceLog};
 pub use planner::ActionEstimate;
 use state::{
     RStateConfig, apply_action_feedback, apply_observation, apply_teacher_signal, read_r_state,
@@ -28,6 +33,7 @@ pub struct APV21Runtime {
     tick: u64,
     pool: DualEnergyStatePool,
     memory: RuntimeMemoryStore,
+    trace_log: RuntimeTraceLog,
     config: RuntimeConfig,
 }
 
@@ -47,15 +53,27 @@ impl APV21Runtime {
         &self.pool
     }
 
+    pub fn trace_log(&self) -> &RuntimeTraceLog {
+        &self.trace_log
+    }
+
+    pub fn export_trace_log_json(&self) -> serde_json::Result<String> {
+        self.trace_log.export_json()
+    }
+
     pub fn tick(&mut self, input: RuntimeTickInput) -> RuntimeTickTrace {
+        let trace_input = input.clone();
         self.tick += 1;
         self.pool.begin_tick();
         self.apply_tick_inputs(&input);
 
         let r_state = read_r_state(&self.pool, &input.observation, self.config.r_state);
-        let prediction = self
-            .memory
-            .predict_cstar(&r_state.selected_keys, self.config.prediction);
+        let prediction = self.memory.predict_cstar_at_tick(
+            &r_state.selected_keys,
+            &[],
+            self.config.prediction,
+            self.tick,
+        );
         prediction.package.inject_virtual_energy(&mut self.pool);
 
         let (selected_action, _estimates) = planner::choose_action(
@@ -64,6 +82,7 @@ impl APV21Runtime {
             &input.actions,
             &input.teacher,
             self.config.prediction,
+            self.tick,
         )
         .unwrap_or((String::new(), Vec::new()));
         let selected_action = non_empty_action(selected_action);
@@ -82,7 +101,7 @@ impl APV21Runtime {
         let memory_snapshot = self.write_memory_frame(&input, selected_action.as_deref());
         let teacher_audit = AuditTrace::for_mode(input.teacher.mode);
 
-        RuntimeTickTrace {
+        let trace = RuntimeTickTrace {
             tick: self.tick,
             r_state,
             selected_action,
@@ -93,7 +112,9 @@ impl APV21Runtime {
             feedback_written: input.feedback.is_some(),
             memory_frame_written: memory_snapshot.is_some(),
             memory_snapshot,
-        }
+        };
+        self.trace_log.push(trace_input, trace.clone());
+        trace
     }
 
     pub fn train_feedback(

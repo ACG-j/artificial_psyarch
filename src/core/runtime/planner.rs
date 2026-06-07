@@ -20,8 +20,16 @@ pub fn choose_action(
     actions: &[String],
     teacher: &TeacherSignal,
     prediction_config: PredictionConfig,
+    current_tick: u64,
 ) -> Option<(String, Vec<ActionEstimate>)> {
-    let estimates = action_estimates(memory, observation, actions, teacher, prediction_config);
+    let estimates = action_estimates(
+        memory,
+        observation,
+        actions,
+        teacher,
+        prediction_config,
+        current_tick,
+    );
     let selected = estimates
         .iter()
         .max_by(|left, right| {
@@ -39,10 +47,20 @@ fn action_estimates(
     actions: &[String],
     teacher: &TeacherSignal,
     prediction_config: PredictionConfig,
+    current_tick: u64,
 ) -> Vec<ActionEstimate> {
     actions
         .iter()
-        .map(|action| action_estimate(memory, observation, action, teacher, prediction_config))
+        .map(|action| {
+            action_estimate(
+                memory,
+                observation,
+                action,
+                teacher,
+                prediction_config,
+                current_tick,
+            )
+        })
         .collect()
 }
 
@@ -52,10 +70,12 @@ fn action_estimate(
     action: &str,
     teacher: &TeacherSignal,
     prediction_config: PredictionConfig,
+    current_tick: u64,
 ) -> ActionEstimate {
     let keys = action_query_keys(observation, action);
     let required = vec![format!("action::{action}")];
-    let prediction = memory.predict_cstar_with_required_keys(&keys, &required, prediction_config);
+    let prediction =
+        memory.predict_cstar_at_tick(&keys, &required, prediction_config, current_tick);
     let consequence = ActionConsequenceEvaluator::evaluate(&prediction.package);
     let teacher_bias = teacher.action_bias() == Some(action);
 

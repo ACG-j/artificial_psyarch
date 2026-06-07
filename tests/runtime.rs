@@ -1,7 +1,8 @@
 use artificial_psyarch::ap::{Feedback, TeacherMode};
 use artificial_psyarch::prediction::CognitiveFeelingKind;
 use artificial_psyarch::runtime::{
-    APV21Runtime, ActionFeedback, RuntimeObservation, RuntimeTickInput, TeacherSignal,
+    APV21Runtime, ActionFeedback, RuntimeConfig, RuntimeObservation, RuntimeTickInput,
+    RuntimeTraceLog, TeacherSignal,
 };
 
 #[test]
@@ -133,4 +134,151 @@ fn runtime_teacher_action_bias_is_stripped_outside_teacher_on() {
         actual_successor: None,
     });
     assert_eq!(teacher_on.selected_action.as_deref(), Some("push"));
+}
+
+#[test]
+fn runtime_memory_uses_recent_fallback_when_query_has_no_exact_overlap() {
+    let mut runtime = APV21Runtime::default();
+    runtime.train_feedback(
+        RuntimeObservation::new("shape", "red", ["feature::round"]),
+        "name_circle",
+        Feedback::Reward,
+    );
+
+    let trace = runtime.tick(RuntimeTickInput {
+        observation: RuntimeObservation::new("unseen", "blue", ["feature::square"]),
+        actions: vec!["name_square".to_owned()],
+        teacher: TeacherSignal::new(TeacherMode::TeacherOff),
+        feedback: None,
+        actual_successor: None,
+    });
+
+    assert!(trace.prediction.bn_trace.recall_count > 0);
+    assert!(trace.prediction.bn_trace.recalls.iter().any(|recall| {
+        recall
+            .candidate_sources
+            .contains(&"recent_fallback".to_owned())
+    }));
+}
+
+#[test]
+fn runtime_memory_recalls_near_numeric_feature_bucket() {
+    let mut runtime = APV21Runtime::default();
+    runtime.train_feedback(
+        RuntimeObservation::new("sensor", "range", ["feature::distance=10.14"]),
+        "approach",
+        Feedback::Reward,
+    );
+
+    let trace = runtime.tick(RuntimeTickInput {
+        observation: RuntimeObservation::new("sensor", "other", ["feature::distance=10.15"]),
+        actions: vec!["wait".to_owned()],
+        teacher: TeacherSignal::new(TeacherMode::TeacherOff),
+        feedback: None,
+        actual_successor: None,
+    });
+
+    assert!(trace.prediction.bn_trace.recalls.iter().any(|recall| {
+        recall
+            .candidate_sources
+            .contains(&"numeric_feature".to_owned())
+    }));
+}
+
+#[test]
+fn runtime_prediction_trace_exposes_temporal_applicability() {
+    let mut runtime = APV21Runtime::default();
+    let observation = RuntimeObservation::new("door", "closed", ["sensor::handle"]);
+    runtime.train_feedback(observation.clone(), "push", Feedback::Reward);
+
+    let early = runtime.memory().predict_cstar_at_tick(
+        &[
+            "context::door".to_owned(),
+            "state::closed".to_owned(),
+            "action::push".to_owned(),
+        ],
+        &["action::push".to_owned()],
+        Default::default(),
+        2,
+    );
+    let late = runtime.memory().predict_cstar_at_tick(
+        &[
+            "context::door".to_owned(),
+            "state::closed".to_owned(),
+            "action::push".to_owned(),
+        ],
+        &["action::push".to_owned()],
+        Default::default(),
+        200,
+    );
+
+    let early_factor = early.prediction_first_temporal_factor();
+    let late_factor = late.prediction_first_temporal_factor();
+    assert!(early_factor > late_factor);
+    assert!(late_factor >= 0.20);
+}
+
+#[test]
+fn runtime_cstar_uses_fixed_virtual_energy_budget() {
+    let mut runtime = APV21Runtime::default();
+    let observation = RuntimeObservation::new("door", "closed", ["sensor::handle"]);
+    runtime.train_feedback(observation.clone(), "push", Feedback::Reward);
+    runtime.train_feedback(observation.clone(), "push", Feedback::Punishment);
+
+    let trace = runtime.tick(RuntimeTickInput {
+        observation,
+        actions: vec!["push".to_owned()],
+        teacher: TeacherSignal::new(TeacherMode::TeacherOff),
+        feedback: None,
+        actual_successor: None,
+    });
+
+    let total_energy = trace
+        .prediction
+        .cstar_trace
+        .candidates
+        .iter()
+        .map(|candidate| candidate.virtual_energy)
+        .sum::<f32>();
+    assert!(total_energy <= 1.0 + f32::EPSILON);
+    assert!(
+        trace
+            .prediction
+            .cstar_trace
+            .energy_budget_semantics
+            .contains("fixed_virtual_energy_budget")
+    );
+}
+
+#[test]
+fn runtime_trace_log_exports_and_replays_tick_inputs() {
+    let mut runtime = APV21Runtime::default();
+    let input = RuntimeTickInput {
+        observation: RuntimeObservation::new("door", "closed", ["sensor::handle"]),
+        actions: vec!["push".to_owned()],
+        teacher: TeacherSignal::new(TeacherMode::FeedbackOnly).with_feedback(Feedback::Reward),
+        feedback: Some(ActionFeedback::reward("push")),
+        actual_successor: Some("feedback::Reward".to_owned()),
+    };
+    runtime.tick(input.clone());
+
+    let json = runtime.export_trace_log_json().unwrap();
+    assert!(json.contains("feedback::Reward"));
+    assert_eq!(runtime.trace_log().entries().len(), 1);
+
+    let replay = RuntimeTraceLog::replay(RuntimeConfig::default(), [input]);
+    assert_eq!(
+        replay.entries()[0].trace.memory_snapshot,
+        runtime.trace_log().entries()[0].trace.memory_snapshot
+    );
+}
+
+trait RuntimePredictionTraceExt {
+    fn prediction_first_temporal_factor(&self) -> f32;
+}
+
+impl RuntimePredictionTraceExt for artificial_psyarch::runtime::RuntimePredictionTrace {
+    fn prediction_first_temporal_factor(&self) -> f32 {
+        self.bn_trace.recalls[0].temporal_factor
+    }
 }
