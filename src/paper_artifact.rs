@@ -9,11 +9,16 @@ use crate::core::ap::{AuditTrace, TaintAuditSummary};
 use crate::experiments::records::{ExperimentRecords, ExperimentRun};
 use crate::repeat_map::records::{Records as RepeatMapRecords, SeedSummary};
 
+mod case_snapshot;
+
+pub use case_snapshot::{CaseSnapshot, CaseSnapshotBundle};
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PaperArtifactBundle {
     pub results: KeySuiteResults,
     pub claim_matrix: ClaimMatrix,
     pub taint_audit: KeySuiteTaintAudit,
+    pub case_snapshots: CaseSnapshotBundle,
     pub provenance: ArtifactProvenance,
 }
 
@@ -111,6 +116,7 @@ pub fn build_paper_artifact_bundle_with_provenance(
         results: KeySuiteResults::new(suites),
         claim_matrix: ClaimMatrix::from_claims(CLAIM_SPECS),
         taint_audit: KeySuiteTaintAudit::from_records(experiments, repeat_map),
+        case_snapshots: case_snapshot::build_case_snapshot_bundle(experiments, repeat_map),
         provenance,
     }
 }
@@ -138,10 +144,11 @@ fn artifact_files(
         ArtifactFile::json("KEY_SUITE_RESULTS.json", &bundle.results)?,
         ArtifactFile::json("CLAIM_MATRIX.json", &bundle.claim_matrix)?,
         ArtifactFile::json("TAINT_AUDIT_SUMMARY.json", &bundle.taint_audit)?,
+        ArtifactFile::json("CASE_SNAPSHOTS.json", &bundle.case_snapshots)?,
         ArtifactFile::json("PROVENANCE.json", &bundle.provenance)?,
         ArtifactFile::text(
             "KEY_SUITE_REPORT.md",
-            render_key_suite_report(&bundle.results, &bundle.taint_audit),
+            render_key_suite_report(&bundle.results, &bundle.taint_audit, &bundle.case_snapshots),
         ),
     ])
 }
@@ -499,15 +506,20 @@ fn teacher_off_phase(phase: &str) -> bool {
     )
 }
 
-fn render_key_suite_report(results: &KeySuiteResults, taint_audit: &KeySuiteTaintAudit) -> String {
+fn render_key_suite_report(
+    results: &KeySuiteResults,
+    taint_audit: &KeySuiteTaintAudit,
+    snapshots: &CaseSnapshotBundle,
+) -> String {
     let mut report = format!(
-        "# Canonical-KeySuite Local Report\n\nstatus: {}\nsuites: {}\npassed: {}\nroute: {}\nevidence_level: {}\ntaint_audit: {}\n\n",
+        "# Canonical-KeySuite Local Report\n\nstatus: {}\nsuites: {}\npassed: {}\nroute: {}\nevidence_level: {}\ntaint_audit: {}\ncase_snapshots: {}\n\n",
         results.status,
         results.suite_count,
         results.passed_count,
         results.route,
         results.evidence_level,
-        taint_audit.status
+        taint_audit.status,
+        snapshots.snapshots.len()
     );
 
     report.push_str("## Taint Audit Summary\n\n");
