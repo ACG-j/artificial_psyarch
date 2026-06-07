@@ -1,6 +1,6 @@
 use crate::core::ap::{AtomKind, DualEnergyStatePool, StateAtom};
 
-use super::types::{ActionFeedback, RuntimeObservation, TeacherSignal};
+use super::types::{ActionFeedback, RStateTrace, RuntimeObservation, TeacherSignal};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RStateConfig {
@@ -40,7 +40,7 @@ pub fn read_r_state(
     pool: &DualEnergyStatePool,
     observation: &RuntimeObservation,
     config: RStateConfig,
-) -> Vec<String> {
+) -> RStateTrace {
     let mut keys = observation.state_keys();
     keys.extend(
         ["feedback::Reward", "feedback::Punishment"]
@@ -50,6 +50,12 @@ pub fn read_r_state(
     );
     keys.sort();
     keys.dedup();
+    let candidate_count = keys.len();
     keys.truncate(config.limit);
-    keys
+    RStateTrace {
+        selected_keys: keys,
+        candidate_count,
+        limit: config.limit,
+        policy: "observation_plus_feedback_presence/v0.1".to_owned(),
+    }
 }

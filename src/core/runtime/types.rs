@@ -1,7 +1,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::core::ap::{AuditTrace, Feedback, TeacherMode};
-use crate::core::prediction::{CognitiveFeeling, PredictionPackage};
+use crate::core::prediction::CognitiveFeeling;
+
+use super::memory::{MemorySnapshot, RuntimePredictionTrace};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RuntimeObservation {
@@ -128,11 +130,20 @@ impl RuntimeTickInput {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RuntimeTickTrace {
     pub tick: u64,
-    pub r_state: Vec<String>,
+    pub r_state: RStateTrace,
     pub selected_action: Option<String>,
-    pub prediction: PredictionPackage,
+    pub prediction: RuntimePredictionTrace,
     pub feeling: CognitiveFeeling,
     pub teacher_audit: AuditTrace,
     pub feedback_written: bool,
     pub memory_frame_written: bool,
+    pub memory_snapshot: Option<MemorySnapshot>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RStateTrace {
+    pub selected_keys: Vec<String>,
+    pub candidate_count: usize,
+    pub limit: usize,
+    pub policy: String,
 }

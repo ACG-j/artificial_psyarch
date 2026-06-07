@@ -1,7 +1,9 @@
+mod memory;
 mod planner;
 mod state;
 mod types;
 
+pub use memory::{MemorySnapshot, RuntimeMemoryStore, RuntimePredictionTrace};
 pub use planner::ActionEstimate;
 use state::{
     RStateConfig, apply_action_feedback, apply_observation, apply_teacher_signal, read_r_state,
@@ -11,9 +13,7 @@ pub use types::{
 };
 
 use crate::core::ap::{AuditTrace, DualEnergyStatePool};
-use crate::core::prediction::{
-    CognitiveFeelingFactory, ExperienceFrame, PredictionConfig, SuccessorMemory,
-};
+use crate::core::prediction::{CognitiveFeelingFactory, PredictionConfig};
 
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct RuntimeConfig {
@@ -25,7 +25,7 @@ pub struct RuntimeConfig {
 pub struct APV21Runtime {
     tick: u64,
     pool: DualEnergyStatePool,
-    memory: SuccessorMemory,
+    memory: RuntimeMemoryStore,
     config: RuntimeConfig,
 }
 
@@ -37,7 +37,7 @@ impl APV21Runtime {
         }
     }
 
-    pub fn memory(&self) -> &SuccessorMemory {
+    pub fn memory(&self) -> &RuntimeMemoryStore {
         &self.memory
     }
 
@@ -51,8 +51,10 @@ impl APV21Runtime {
         self.apply_tick_inputs(&input);
 
         let r_state = read_r_state(&self.pool, &input.observation, self.config.r_state);
-        let prediction = self.memory.predict_cstar(&r_state, self.config.prediction);
-        prediction.inject_virtual_energy(&mut self.pool);
+        let prediction = self
+            .memory
+            .predict_cstar(&r_state.selected_keys, self.config.prediction);
+        prediction.package.inject_virtual_energy(&mut self.pool);
 
         let (selected_action, _estimates) = planner::choose_action(
             &self.memory,
@@ -68,10 +70,10 @@ impl APV21Runtime {
         }
 
         let feeling = CognitiveFeelingFactory::from_prediction(
-            &prediction,
+            &prediction.package,
             input.actual_successor.as_deref(),
         );
-        let memory_frame_written = self.write_memory_frame(&input, selected_action.as_deref());
+        let memory_snapshot = self.write_memory_frame(&input, selected_action.as_deref());
         let teacher_audit = AuditTrace::for_mode(input.teacher.mode);
 
         RuntimeTickTrace {
@@ -82,7 +84,8 @@ impl APV21Runtime {
             feeling,
             teacher_audit,
             feedback_written: input.feedback.is_some(),
-            memory_frame_written,
+            memory_frame_written: memory_snapshot.is_some(),
+            memory_snapshot,
         }
     }
 
@@ -116,22 +119,23 @@ impl APV21Runtime {
         &mut self,
         input: &RuntimeTickInput,
         selected_action: Option<&str>,
-    ) -> bool {
+    ) -> Option<MemorySnapshot> {
         if !input.teacher.mode.memory_write_enabled() {
-            return false;
+            return None;
         }
         let Some(feedback) = &input.feedback else {
-            return false;
+            return None;
         };
 
         let action = selected_action.unwrap_or(&feedback.action);
-        let mut state_keys = input.observation.state_keys();
-        state_keys.push(format!("action::{action}"));
-        self.memory.write(ExperienceFrame::new(
-            state_keys,
-            [feedback.feedback_key().to_owned()],
-        ));
-        true
+        self.memory
+            .write_feedback_snapshot(memory::FeedbackSnapshotInput {
+                tick: self.tick,
+                observation: &input.observation,
+                action,
+                feedback,
+            });
+        self.memory.snapshots().last().cloned()
     }
 }
 

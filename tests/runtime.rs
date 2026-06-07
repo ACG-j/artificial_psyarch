@@ -11,7 +11,14 @@ fn runtime_learns_action_feedback_and_uses_it_teacher_off() {
 
     let train = runtime.train_feedback(observation.clone(), "push", Feedback::Reward);
     assert!(train.memory_frame_written);
+    assert!(train.memory_snapshot.is_some());
     assert_eq!(runtime.memory().frames().len(), 1);
+    assert_eq!(runtime.memory().snapshots().len(), 1);
+    assert!(
+        runtime.memory().snapshots()[0]
+            .state_field_items
+            .contains(&"action::push".to_owned())
+    );
 
     let probe = runtime.tick(RuntimeTickInput {
         observation,
@@ -25,7 +32,18 @@ fn runtime_learns_action_feedback_and_uses_it_teacher_off() {
     assert!(!probe.memory_frame_written);
     assert!(!probe.teacher_audit.feedback_visible_to_learner);
     assert!(!probe.teacher_audit.memory_write_enabled);
-    assert!(probe.prediction.energy_for("feedback::Reward") > 0.0);
+    assert!(probe.prediction.package.energy_for("feedback::Reward") > 0.0);
+    assert_eq!(probe.prediction.bn_trace.recall_count, 1);
+    assert_eq!(
+        probe.prediction.cstar_trace.strongest_key.as_deref(),
+        Some("feedback::Reward")
+    );
+    assert!(
+        probe
+            .r_state
+            .selected_keys
+            .contains(&"state::closed".to_owned())
+    );
     assert!(matches!(
         probe.feeling.kind,
         CognitiveFeelingKind::Closure | CognitiveFeelingKind::Uncertainty
@@ -47,6 +65,7 @@ fn runtime_teacher_off_feedback_does_not_write_memory() {
 
     assert!(trace.feedback_written);
     assert!(!trace.memory_frame_written);
+    assert!(trace.memory_snapshot.is_none());
     assert!(runtime.memory().frames().is_empty());
 }
 

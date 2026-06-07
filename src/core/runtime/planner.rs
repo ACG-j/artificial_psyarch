@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
 
-use crate::core::prediction::{ActionConsequenceEvaluator, PredictionConfig, SuccessorMemory};
+use crate::core::prediction::{ActionConsequenceEvaluator, PredictionConfig};
 
+use super::memory::RuntimeMemoryStore;
 use super::types::{RuntimeObservation, TeacherSignal};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -14,7 +15,7 @@ pub struct ActionEstimate {
 }
 
 pub fn choose_action(
-    memory: &SuccessorMemory,
+    memory: &RuntimeMemoryStore,
     observation: &RuntimeObservation,
     actions: &[String],
     teacher: &TeacherSignal,
@@ -33,7 +34,7 @@ pub fn choose_action(
 }
 
 fn action_estimates(
-    memory: &SuccessorMemory,
+    memory: &RuntimeMemoryStore,
     observation: &RuntimeObservation,
     actions: &[String],
     teacher: &TeacherSignal,
@@ -46,7 +47,7 @@ fn action_estimates(
 }
 
 fn action_estimate(
-    memory: &SuccessorMemory,
+    memory: &RuntimeMemoryStore,
     observation: &RuntimeObservation,
     action: &str,
     teacher: &TeacherSignal,
@@ -54,8 +55,8 @@ fn action_estimate(
 ) -> ActionEstimate {
     let keys = action_query_keys(observation, action);
     let required = vec![format!("action::{action}")];
-    let package = memory.predict_cstar_with_required_keys(&keys, &required, prediction_config);
-    let consequence = ActionConsequenceEvaluator::evaluate(&package);
+    let prediction = memory.predict_cstar_with_required_keys(&keys, &required, prediction_config);
+    let consequence = ActionConsequenceEvaluator::evaluate(&prediction.package);
     let teacher_bias = teacher.action_bias() == Some(action);
 
     ActionEstimate {
