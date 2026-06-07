@@ -67,12 +67,8 @@ impl UiText {
 
     pub fn help_line(self) -> &'static str {
         match self.language {
-            UiLanguage::Zh => {
-                "Enter: 加入课程 | Ctrl-P: 探测 | Ctrl-L: LLM | Ctrl-O: 导入 | Ctrl-X: 运行 | Ctrl-E: 导出 | Ctrl-R: 记录 | Ctrl-G: 语言 | Tab: 焦点 | Ctrl-Q/C: 退出"
-            }
-            UiLanguage::En => {
-                "Enter: queue lesson | Ctrl-P: probe | Ctrl-L: LLM | Ctrl-O: import | Ctrl-X: run | Ctrl-E: export | Ctrl-R: records | Ctrl-G: language | Tab: focus | Ctrl-Q/C: quit"
-            }
+            UiLanguage::Zh => "普通输入会作为对话发送；用 /learn <目标> 教我。",
+            UiLanguage::En => "Plain input sends chat; use /learn <goal> to teach me.",
         }
     }
 
@@ -92,8 +88,8 @@ impl UiText {
 
     pub fn input_placeholder(self) -> &'static str {
         match self.language {
-            UiLanguage::Zh => "输入课程目标，Enter 加入队列",
-            UiLanguage::En => "type a lesson goal, Enter to queue",
+            UiLanguage::Zh => "输入消息，Enter 发送；/learn <内容> 教我",
+            UiLanguage::En => "type a message, Enter to send; /learn <goal> teaches me",
         }
     }
 
@@ -122,14 +118,39 @@ impl UiText {
         match self.language {
             UiLanguage::Zh => {
                 format!(
-                    "termwiz | {focus} | 课程={lessons} | 产物={artifacts} | 工作区={workspace} | skill={skill} | Tab 切换 | Ctrl-Q/C 退出"
+                    "termwiz | {focus} | 课程={lessons} | 产物={artifacts} | 工作区={workspace} | skill={skill}"
                 )
             }
             UiLanguage::En => {
                 format!(
-                    "termwiz | {focus} | lessons={lessons} | artifacts={artifacts} | workspace={workspace} | skill={skill} | Tab panes | Ctrl-Q/C quit"
+                    "termwiz | {focus} | lessons={lessons} | artifacts={artifacts} | workspace={workspace} | skill={skill}"
                 )
             }
+        }
+    }
+
+    pub fn key_hint_line(self) -> &'static str {
+        match self.language {
+            UiLanguage::Zh => {
+                "Ctrl-Q 退出 | Tab 面板 | Enter 发送 | /learn 教学 | Ctrl-X 运行课程 | Ctrl-G 语言"
+            }
+            UiLanguage::En => {
+                "Ctrl-Q Quit | Tab Panes | Enter Send | /learn Teach | Ctrl-X Run lessons | Ctrl-G Lang"
+            }
+        }
+    }
+
+    pub fn user_message(self, text: &str) -> String {
+        match self.language {
+            UiLanguage::Zh => format!("你: {text}"),
+            UiLanguage::En => format!("you: {text}"),
+        }
+    }
+
+    pub fn ap_message(self, text: &str) -> String {
+        match self.language {
+            UiLanguage::Zh => format!("AP: {text}"),
+            UiLanguage::En => format!("AP: {text}"),
         }
     }
 

@@ -6,7 +6,7 @@ use super::editor::TextInput;
 pub enum AppCommand {
     Quit,
     NextFocus,
-    QueueUserLesson,
+    SubmitInput,
     Backspace,
     Delete,
     MoveLeft,
@@ -73,7 +73,7 @@ fn insert_command(key: KeyCode) -> AppCommand {
 
 const EDIT_CONTROL_COMMANDS: [(KeyCode, AppCommand); 11] = [
     (KeyCode::Tab, AppCommand::NextFocus),
-    (KeyCode::Enter, AppCommand::QueueUserLesson),
+    (KeyCode::Enter, AppCommand::SubmitInput),
     (KeyCode::Backspace, AppCommand::Backspace),
     (KeyCode::Delete, AppCommand::Delete),
     (KeyCode::LeftArrow, AppCommand::MoveLeft),

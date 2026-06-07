@@ -25,6 +25,7 @@ pub fn render(frame: &mut Frame<'_>, app: &AppState) {
     render_focus_panel(frame, layout.main, app);
     render_input(frame, layout.input, app);
     render_status(frame, layout.status, app);
+    render_key_hints(frame, layout.hints, app);
     set_input_cursor(frame, layout.input, &app.input);
 }
 
@@ -33,6 +34,7 @@ struct AppLayout {
     main: Rect,
     input: Rect,
     status: Rect,
+    hints: Rect,
 }
 
 impl AppLayout {
@@ -44,12 +46,14 @@ impl AppLayout {
                 Constraint::Min(8),
                 Constraint::Length(input_height),
                 Constraint::Length(1),
+                Constraint::Length(1),
             ])
             .split(area);
         Self {
             main: root[0],
             input: root[1],
             status: root[2],
+            hints: root[3],
         }
     }
 }
@@ -237,6 +241,12 @@ fn render_status(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
     frame.render_widget(Paragraph::new(status).style(Color::DarkGray), area);
 }
 
+fn render_key_hints(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
+    let hints = fit_owned(app.text().key_hint_line().to_owned(), area.width as usize);
+    let style = Style::default().fg(Color::Black).bg(Color::Gray);
+    frame.render_widget(Paragraph::new(hints).style(style), area);
+}
+
 fn set_input_cursor(frame: &mut Frame<'_>, area: Rect, input: &TextInput) {
     let inner = area.inner(Margin::new(1, 1));
     if inner.is_empty() || input.is_empty() {
@@ -318,8 +328,9 @@ mod tests {
         let app = AppState::new();
         let layout = AppLayout::new(Rect::new(0, 0, 80, 24), &app);
 
-        assert_eq!(layout.main, Rect::new(0, 0, 80, 20));
+        assert_eq!(layout.main, Rect::new(0, 0, 80, 19));
         assert_eq!(layout.status.height, 1);
+        assert_eq!(layout.hints.height, 1);
     }
 
     #[test]
@@ -382,6 +393,15 @@ mod tests {
         let rendered = render_to_string(&app, 60, 16);
 
         assert!(rendered.contains("queue-visible"));
+    }
+
+    #[test]
+    fn key_hints_are_rendered_at_bottom() {
+        let app = AppState::new();
+        let rendered = render_to_string(&app, 80, 16);
+
+        assert!(rendered.contains("Ctrl-Q"));
+        assert!(rendered.contains("Enter"));
     }
 
     fn test_lesson(goal: &str) -> crate::learning::Lesson {

@@ -131,7 +131,7 @@ impl AppState {
 
     fn apply_queue_command(&mut self, command: AppCommand) -> bool {
         match command {
-            AppCommand::QueueUserLesson => self.enqueue_user_lesson(),
+            AppCommand::SubmitInput => self.submit_input(),
             AppCommand::QueueLlmLesson => self.enqueue_llm_lesson(),
             AppCommand::ImportAgentRequest => self.import_agent_request(),
             _ => return false,
@@ -169,18 +169,38 @@ impl AppState {
         }
     }
 
-    fn enqueue_user_lesson(&mut self) {
+    fn submit_input(&mut self) {
+        let Some(text) = self.submitted_text() else {
+            return;
+        };
+        self.input.clear();
+        self.dispatch_submitted_text(text);
+    }
+
+    fn submitted_text(&mut self) -> Option<String> {
         self.input_filter.flush_pending_text(&mut self.input);
         let text = self.input.text().trim().to_owned();
-        if text.is_empty() {
-            return;
-        }
+        (!text.is_empty()).then_some(text)
+    }
+
+    fn dispatch_submitted_text(&mut self, text: String) {
         if apply_text_command_line(self, &text) {
-            self.input.clear();
             return;
         }
-        self.queue_user_lesson_goal(text);
-        self.input.clear();
+        match learn_command_goal(&text) {
+            Some(goal) => self.queue_user_lesson_goal(goal),
+            None => self.answer_chat_message(text),
+        }
+    }
+
+    fn answer_chat_message(&mut self, question: String) {
+        let report = self.probe_question(&question);
+        let answer = probe_answer(&report);
+        self.chat.push(self.text().user_message(&question));
+        self.chat.push(self.text().ap_message(&answer));
+        self.trace
+            .push("teacher-off chat probe completed".to_owned());
+        self.sync_learning_outputs(std::slice::from_ref(&report));
     }
 
     fn queue_user_lesson_goal(&mut self, goal: String) {
@@ -304,17 +324,21 @@ impl AppState {
         if question.is_empty() {
             return;
         }
-        let response = PlannedLesson.plan_lesson(AgentLearningRequest::probe_text(
-            format!("probe-{}", self.reports.len()),
-            question.clone(),
-        ));
-        let report = self.learning.probe_lesson(&response.lesson);
+        let report = self.probe_question(&question);
         let answer = probe_answer(&report);
-        self.chat.push(format!("user: {question}"));
-        self.chat.push(format!("ap: {answer}"));
+        self.chat.push(self.text().user_message(&question));
+        self.chat.push(self.text().ap_message(&answer));
         self.trace.push("teacher-off probe completed".to_owned());
         self.input.clear();
         self.sync_learning_outputs(std::slice::from_ref(&report));
+    }
+
+    fn probe_question(&mut self, question: &str) -> LessonRunReport {
+        let response = PlannedLesson.plan_lesson(AgentLearningRequest::probe_text(
+            format!("probe-{}", self.reports.len()),
+            question.to_owned(),
+        ));
+        self.learning.probe_lesson(&response.lesson)
     }
 
     pub(crate) fn sync_learning_outputs(&mut self, reports: &[LessonRunReport]) {
@@ -416,6 +440,13 @@ fn initial_trace(persistence_trace: String, text: UiText) -> Vec<String> {
         persistence_trace,
         text.runtime_commands().to_owned(),
     ]
+}
+
+fn learn_command_goal(text: &str) -> Option<String> {
+    text.strip_prefix("/learn ")
+        .map(str::trim)
+        .filter(|goal| !goal.is_empty())
+        .map(str::to_owned)
 }
 
 fn cursor_action(command: AppCommand) -> Option<CursorAction> {
@@ -530,13 +561,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn plain_text_still_queues_lesson() {
+    fn plain_text_sends_chat_without_queueing_lesson() {
         let mut app = AppState::new();
 
-        app.queue_user_lesson_goal("learn shape".to_owned());
+        app.input.insert_str("red circle");
+        app.submit_input();
+
+        assert!(app.queue.is_empty());
+        assert!(app.chat.iter().any(|line| line.contains("red circle")));
+        assert_eq!(app.reports.len(), 1);
+    }
+
+    #[test]
+    fn learn_command_queues_lesson() {
+        let mut app = AppState::new();
+
+        app.input.insert_str("/learn learn shape");
+        app.submit_input();
 
         assert_eq!(app.queue.len(), 1);
-        assert!(app.runtime_traces.is_empty());
+        assert!(app.chat.iter().any(|line| line.contains("learn shape")));
     }
 
     #[test]
