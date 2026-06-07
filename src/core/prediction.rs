@@ -140,20 +140,20 @@ impl Default for PredictionConfig {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BnRecall {
     pub frame_index: usize,
     pub matched_keys: usize,
     pub score: f32,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CnCandidate {
     pub key: String,
     pub energy: f32,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PredictionPackage {
     pub recalls: Vec<BnRecall>,
     pub candidates: Vec<CnCandidate>,

@@ -15,6 +15,7 @@ pub mod tui;
 pub use core::ap;
 pub use core::prediction;
 pub use core::runner as ap_core;
+pub use core::runtime;
 pub use core::skill_registry;
 pub use experiments::canvas_geometry;
 pub use experiments::count_loop;
