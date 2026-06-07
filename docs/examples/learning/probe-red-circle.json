@@ -1,0 +1,21 @@
+{
+  "request_id": "shape-probe-0",
+  "source": "User",
+  "intent": "Probe",
+  "goal": "red circle",
+  "material": {
+    "Stimulus": {
+      "Text": "red circle"
+    }
+  },
+  "teacher_mode": "TeacherOff",
+  "feedback_policy": "NoFeedback",
+  "holdout": {
+    "teacher_off": true,
+    "split": "AllProbe"
+  },
+  "desired_outputs": [
+    "Text"
+  ],
+  "conversation": []
+}

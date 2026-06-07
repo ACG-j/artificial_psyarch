@@ -128,6 +128,7 @@ fn lesson_runner_uses_persistent_agent_memory_for_holdout() {
     assert_eq!(report.train_attempts[0].response, "ClassifyRedCircle");
     assert_eq!(report.holdout_attempts[0].response, "ClassifyRedCircle");
     assert_eq!(agent.memory_rows(), 1);
+    assert!(report.taint_audit.passed());
     assert_eq!(report.skill_report.holdout_accuracy(), 1.0);
     assert_eq!(
         report.skill_report.artifacts[0].kind,
@@ -238,6 +239,24 @@ fn learning_session_probe_does_not_write_memory() {
     assert_eq!(message.text, "ClassifyRedCircle");
     assert_eq!(session.agent().memory_rows(), memory_after_train);
     assert_eq!(session.reports().len(), 2);
+}
+
+#[test]
+fn learning_session_persists_and_reloads_skill_package() {
+    let package_path = "target/test-session-skill-package.json";
+    let train_lesson = shape_lesson("lesson-train", TeacherMode::FeedbackOnly);
+    let probe_lesson = shape_lesson("lesson-probe", TeacherMode::TeacherOff);
+    let mut session = LearningSession::new("agent");
+
+    session.run_lessons(std::slice::from_ref(&train_lesson));
+    session
+        .save_skill_package(package_path, "shape-skill", "lesson-train")
+        .unwrap();
+    let mut reloaded = LearningSession::load_or_new("agent", package_path).unwrap();
+    let message = reloaded.reply_to_lesson(&probe_lesson, LearningIntent::Probe);
+
+    assert_eq!(message.text, "ClassifyRedCircle");
+    assert_eq!(reloaded.agent().memory_rows(), 1);
 }
 
 #[test]

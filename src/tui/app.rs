@@ -6,12 +6,15 @@ use crate::learning::{
     read_learning_request, reserved_media_artifacts, write_lesson_bundle,
 };
 use ratatui::termwiz::input::InputEvent;
+use std::path::PathBuf;
 
 use super::editor::TextInput;
 use super::input::{AppCommand, InputFilter};
 
 type CursorAction = fn(&mut TextInput, usize);
 type AppAction = fn(&mut AppState);
+
+const DEFAULT_SKILL_PATH: &str = "target/ap-tui-agent.json";
 
 const CURSOR_COMMANDS: [(AppCommand, CursorAction); 7] = [
     (AppCommand::Delete, delete_input),
@@ -42,11 +45,14 @@ pub struct AppState {
     pub summary: String,
     pub input_filter: InputFilter,
     pub learning: LearningSession,
+    pub skill_path: PathBuf,
     pub should_quit: bool,
 }
 
 impl AppState {
     pub fn new() -> Self {
+        let skill_path = PathBuf::from(DEFAULT_SKILL_PATH);
+        let (learning, persistence_trace) = load_learning_session(&skill_path);
         Self {
             focus: FocusPane::Chat,
             input: TextInput::default(),
@@ -56,11 +62,12 @@ impl AppState {
             ],
             queue: Vec::new(),
             reports: Vec::new(),
-            trace: vec!["teacher-off phases are audited for no feedback and no memory writes".to_owned()],
+            trace: initial_trace(persistence_trace),
             artifacts: reserved_media_artifacts(),
             summary: "No experiment run yet".to_owned(),
             input_filter: InputFilter::default(),
-            learning: LearningSession::new("interactive"),
+            learning,
+            skill_path,
             should_quit: false,
         }
     }
@@ -192,6 +199,7 @@ impl AppState {
         self.chat
             .push(format!("ran {} queued lesson(s)", reports.len()));
         self.sync_learning_outputs(&reports);
+        self.save_learning_session(&reports);
     }
 
     fn probe_input(&mut self) {
@@ -217,6 +225,21 @@ impl AppState {
         self.artifacts.extend(report_artifacts(reports));
         self.trace.extend(reports.iter().map(report_summary));
         self.reports.extend(reports.iter().cloned());
+    }
+
+    fn save_learning_session(&mut self, reports: &[LessonRunReport]) {
+        let Some(lesson_id) = reports.last().map(|report| report.lesson_id.as_str()) else {
+            return;
+        };
+        match self
+            .learning
+            .save_skill_package(&self.skill_path, "ap-tui", lesson_id)
+        {
+            Ok(()) => self
+                .trace
+                .push(format!("saved skill package {}", self.skill_path.display())),
+            Err(error) => self.trace.push(format!("skill save failed: {error}")),
+        }
     }
 
     fn export_last_report(&mut self) {
@@ -247,6 +270,30 @@ impl AppState {
         self.chat.push("local AP-Core records refreshed".to_owned());
         self.trace.push(self.summary.clone());
     }
+}
+
+fn load_learning_session(path: &PathBuf) -> (LearningSession, String) {
+    match LearningSession::load_or_new("interactive", path) {
+        Ok(session) => {
+            let message = if path.exists() {
+                format!("loaded skill package {}", path.display())
+            } else {
+                format!("skill package will be saved to {}", path.display())
+            };
+            (session, message)
+        }
+        Err(error) => (
+            LearningSession::new("interactive"),
+            format!("skill load failed: {error}; starting empty session"),
+        ),
+    }
+}
+
+fn initial_trace(persistence_trace: String) -> Vec<String> {
+    vec![
+        "teacher-off phases are audited for no feedback and no memory writes".to_owned(),
+        persistence_trace,
+    ]
 }
 
 fn cursor_action(command: AppCommand) -> Option<CursorAction> {

@@ -189,6 +189,11 @@ fn render_state(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
         ]),
         Line::from(format!("queued lessons: {}", app.queue.len())),
         Line::from(format!("lesson reports: {}", app.reports.len())),
+        Line::from(format!(
+            "memory rows: {}",
+            app.learning.agent().memory_rows()
+        )),
+        Line::from(format!("skill file: {}", app.skill_path.display())),
         Line::from(format!("summary: {}", app.summary)),
         Line::from("agent bridge: JSON request -> planned lesson -> runner -> report"),
         Line::from("media outputs: text now, image/audio artifact refs reserved"),

@@ -1,0 +1,46 @@
+{
+  "request_id": "shape-train-0",
+  "source": "User",
+  "intent": "Learn",
+  "goal": "learn simple shape labels",
+  "material": {
+    "TaskSet": [
+      {
+        "task_id": "shape-0",
+        "stimulus": {
+          "Text": "red circle"
+        },
+        "expected_action": "ClassifyRedCircle",
+        "rubric": "reward only if the response is ClassifyRedCircle"
+      },
+      {
+        "task_id": "shape-1",
+        "stimulus": {
+          "Text": "blue square"
+        },
+        "expected_action": "ClassifyBlueSquare",
+        "rubric": "reward only if the response is ClassifyBlueSquare"
+      },
+      {
+        "task_id": "shape-2",
+        "stimulus": {
+          "Text": "blue square"
+        },
+        "expected_action": "ClassifyBlueSquare",
+        "rubric": "repeat exposure lets FeedbackOnly recover after a punished exploration"
+      }
+    ]
+  },
+  "teacher_mode": "FeedbackOnly",
+  "feedback_policy": "AutomaticExaminer",
+  "holdout": {
+    "teacher_off": true,
+    "split": "MirrorTasks"
+  },
+  "desired_outputs": [
+    "Text",
+    "Trace",
+    "SkillPackage"
+  ],
+  "conversation": []
+}

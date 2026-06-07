@@ -1,8 +1,10 @@
 use crate::core::ap::TeacherMode;
 use crate::learning::agent::LearnableAgent;
+use crate::learning::io::{LearningIoError, read_skill_package, write_skill_package};
 use crate::learning::model::{ArtifactKind, ArtifactRef, Lesson, LessonTask};
 use crate::learning::protocol::{AgentMessage, LearningIntent};
 use crate::learning::runner::{LessonRunReport, LessonRunner};
+use std::path::Path;
 
 #[derive(Debug, Clone)]
 pub struct LearningSession {
@@ -23,6 +25,17 @@ impl LearningSession {
         }
     }
 
+    pub fn load_or_new(
+        domain: impl Into<String>,
+        path: impl AsRef<Path>,
+    ) -> Result<Self, LearningIoError> {
+        let mut session = Self::new(domain);
+        if path.as_ref().exists() {
+            session.agent.merge_skill_package(read_skill_package(path)?);
+        }
+        Ok(session)
+    }
+
     pub fn agent(&self) -> &LearnableAgent {
         &self.agent
     }
@@ -37,6 +50,20 @@ impl LearningSession {
 
     pub fn artifacts(&self) -> &[ArtifactRef] {
         &self.artifacts
+    }
+
+    pub fn save_skill_package(
+        &self,
+        path: impl AsRef<Path>,
+        skill_id: impl Into<String>,
+        lesson_id: impl Into<String>,
+    ) -> Result<(), LearningIoError> {
+        write_skill_package(
+            path,
+            &self
+                .agent
+                .export_skill_package(skill_id.into(), lesson_id.into()),
+        )
     }
 
     pub fn run_lessons(&mut self, lessons: &[Lesson]) -> Vec<LessonRunReport> {

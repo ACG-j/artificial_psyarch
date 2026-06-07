@@ -19,6 +19,8 @@ fn paper_artifact_maps_local_runs_to_eight_key_suites() {
     assert_eq!(bundle.results.suite_count, 8);
     assert_eq!(bundle.results.passed_count, 8);
     assert_eq!(bundle.claim_matrix.claims.len(), 8);
+    assert_eq!(bundle.taint_audit.status, "PASS");
+    assert!(bundle.taint_audit.summary.passed());
     assert!(
         bundle
             .results
@@ -41,10 +43,11 @@ fn paper_artifact_writer_emits_report_claims_results_and_manifest() {
 
     let written = write_paper_artifact_bundle(&out_dir, &bundle).unwrap();
 
-    assert_eq!(written.manifest.files.len(), 4);
+    assert_eq!(written.manifest.files.len(), 5);
     for file_name in [
         "KEY_SUITE_RESULTS.json",
         "CLAIM_MATRIX.json",
+        "TAINT_AUDIT_SUMMARY.json",
         "PROVENANCE.json",
         "KEY_SUITE_REPORT.md",
         "MANIFEST_SHA256.json",
@@ -55,6 +58,7 @@ fn paper_artifact_writer_emits_report_claims_results_and_manifest() {
     let report = fs::read_to_string(out_dir.join("KEY_SUITE_REPORT.md")).unwrap();
     assert!(report.contains("KS-006 PASS ElementaryMath NoSolver 0-4"));
     assert!(report.contains("KS-008 PASS AP learned skill registry"));
+    assert!(report.contains("taint_audit: PASS"));
 
     fs::remove_dir_all(out_dir).unwrap();
 }

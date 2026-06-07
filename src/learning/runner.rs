@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::core::ap::{Feedback, TeacherMode};
+use crate::core::ap::{AuditTrace, Feedback, TaintAuditSummary, TeacherMode};
 use crate::learning::agent::LearnableAgent;
 use crate::learning::model::{Lesson, LessonAttempt, SkillReport};
 use crate::skill_registry::SkillBoundary;
@@ -10,6 +10,7 @@ pub struct LessonRunReport {
     pub lesson_id: String,
     pub train_attempts: Vec<LessonAttempt>,
     pub holdout_attempts: Vec<LessonAttempt>,
+    pub taint_audit: TaintAuditSummary,
     pub skill_report: SkillReport,
 }
 
@@ -39,10 +40,12 @@ impl LessonRunner {
         let holdout_attempts = run_attempts(agent, lesson, TeacherMode::TeacherOff);
         debug_assert_eq!(agent.memory_rows(), memory_before_holdout);
         let skill_report = self.skill_report(agent, lesson, &train_attempts, &holdout_attempts);
+        let taint_audit = taint_audit_from_holdout(&holdout_attempts);
         LessonRunReport {
             lesson_id: lesson.lesson_id.clone(),
             train_attempts,
             holdout_attempts,
+            taint_audit,
             skill_report,
         }
     }
@@ -57,10 +60,12 @@ impl LessonRunner {
         debug_assert_eq!(agent.memory_rows(), memory_before_probe);
         let train_attempts = Vec::new();
         let skill_report = self.skill_report(agent, lesson, &train_attempts, &holdout_attempts);
+        let taint_audit = taint_audit_from_holdout(&holdout_attempts);
         LessonRunReport {
             lesson_id: lesson.lesson_id.clone(),
             train_attempts,
             holdout_attempts,
+            taint_audit,
             skill_report,
         }
     }
@@ -122,6 +127,14 @@ fn record_phase_feedback(report: &mut SkillReport, feedback: Feedback, phase: Ph
         PhaseKind::Train => report.record_train_attempt(feedback),
         PhaseKind::Holdout => report.record_holdout_attempt(feedback),
     }
+}
+
+fn taint_audit_from_holdout(attempts: &[LessonAttempt]) -> TaintAuditSummary {
+    TaintAuditSummary::from_teacher_off_traces(attempts.iter().map(attempt_trace))
+}
+
+fn attempt_trace(attempt: &LessonAttempt) -> AuditTrace {
+    AuditTrace::for_mode(attempt.teacher_mode)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
