@@ -6,6 +6,17 @@ use crate::core::ap::{AuditTrace, Feedback, TeacherMode};
 use crate::core::runner::{
     CoreLearner, CorePhaseResult, CoreWorld, run_core_phase, train_core_repeats,
 };
+use crate::experiments::local_runner::{ExperimentRunConfig, run_feature_combo_records};
+use crate::experiments::records::ExperimentRun;
+use crate::experiments::registry::ExperimentRegistryEntry;
+
+pub fn registry_entry() -> ExperimentRegistryEntry {
+    ExperimentRegistryEntry::new("feature_combo", run_registry_entry)
+}
+
+fn run_registry_entry(config: ExperimentRunConfig) -> Vec<ExperimentRun> {
+    vec![run_feature_combo_records(config)]
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum ComboAction {

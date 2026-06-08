@@ -6,8 +6,19 @@ use crate::core::ap::{AuditTrace, Feedback, TeacherMode};
 use crate::core::runner::{
     CoreLearner, CorePhaseResult, CoreWorld, run_core_phase, train_core_repeats,
 };
+use crate::experiments::local_runner::{ExperimentRunConfig, run_no_solver_math_records};
+use crate::experiments::records::ExperimentRun;
+use crate::experiments::registry::ExperimentRegistryEntry;
 
 const MAX_MATH_ANSWER: u16 = 24;
+
+pub fn registry_entry() -> ExperimentRegistryEntry {
+    ExperimentRegistryEntry::new("math_slice", run_registry_entry)
+}
+
+fn run_registry_entry(config: ExperimentRunConfig) -> Vec<ExperimentRun> {
+    run_no_solver_math_records(config)
+}
 
 #[repr(usize)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
