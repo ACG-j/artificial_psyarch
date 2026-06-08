@@ -42,6 +42,8 @@ impl RuntimeObservation {
 pub struct TeacherSignal {
     pub mode: TeacherMode,
     pub suggested_action: Option<String>,
+    pub state_items: Vec<String>,
+    pub action_biases: Vec<TeacherActionBias>,
     pub feedback: Option<Feedback>,
 }
 
@@ -50,12 +52,27 @@ impl TeacherSignal {
         Self {
             mode,
             suggested_action: None,
+            state_items: Vec::new(),
+            action_biases: Vec::new(),
             feedback: None,
         }
     }
 
     pub fn with_suggested_action(mut self, action: impl Into<String>) -> Self {
         self.suggested_action = Some(action.into());
+        self
+    }
+
+    pub fn with_state_item(mut self, item: impl Into<String>) -> Self {
+        self.state_items.push(item.into());
+        self
+    }
+
+    pub fn with_action_bias(mut self, action: impl Into<String>, strength: f32) -> Self {
+        self.action_biases.push(TeacherActionBias {
+            action: action.into(),
+            strength: strength.clamp(0.0, 1.0),
+        });
         self
     }
 
@@ -71,12 +88,47 @@ impl TeacherSignal {
             .flatten()
     }
 
+    pub fn visible_state_items(&self) -> impl Iterator<Item = &str> {
+        self.teacher_material_visible()
+            .then_some(self.state_items.iter().map(String::as_str))
+            .into_iter()
+            .flatten()
+    }
+
+    pub fn action_bias_strength(&self, action: &str) -> f32 {
+        let explicit_bias = if self.teacher_bias_visible() {
+            self.action_biases
+                .iter()
+                .filter(|bias| bias.action == action)
+                .map(|bias| bias.strength)
+                .fold(0.0_f32, f32::max)
+        } else {
+            0.0
+        };
+        let answer_hint_bias = (self.action_bias() == Some(action)) as u8 as f32;
+        explicit_bias.max(answer_hint_bias)
+    }
+
     pub fn learner_feedback(&self) -> Option<Feedback> {
         self.mode
             .feedback_visible_to_learner()
             .then_some(self.feedback)
             .flatten()
     }
+
+    fn teacher_bias_visible(&self) -> bool {
+        matches!(self.mode, TeacherMode::TeacherOn | TeacherMode::Fade)
+    }
+
+    fn teacher_material_visible(&self) -> bool {
+        matches!(self.mode, TeacherMode::TeacherOn | TeacherMode::Fade)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeacherActionBias {
+    pub action: String,
+    pub strength: f32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

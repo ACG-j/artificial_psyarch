@@ -12,6 +12,7 @@ pub struct ActionEstimate {
     pub expected_reward: f32,
     pub expected_punishment: f32,
     pub teacher_bias: bool,
+    pub teacher_bias_strength: f32,
 }
 
 pub fn action_estimates(
@@ -50,14 +51,16 @@ fn action_estimate(
     let prediction =
         memory.predict_cstar_at_tick(&keys, &required, prediction_config, current_tick);
     let consequence = ActionConsequenceEvaluator::evaluate(&prediction.package);
-    let teacher_bias = teacher.action_bias() == Some(action);
+    let teacher_bias_strength = teacher.action_bias_strength(action);
+    let teacher_bias = teacher_bias_strength > 0.0;
 
     ActionEstimate {
         action: action.to_owned(),
-        drive: consequence.drive + f32::from(teacher_bias),
+        drive: consequence.drive + teacher_bias_strength,
         expected_reward: consequence.expected_reward,
         expected_punishment: consequence.expected_punishment,
         teacher_bias,
+        teacher_bias_strength,
     }
 }
 

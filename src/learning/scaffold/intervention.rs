@@ -1,5 +1,8 @@
 use serde::{Deserialize, Serialize};
 
+use crate::core::ap::{Feedback, TeacherMode};
+use crate::runtime::TeacherSignal;
+
 use super::phase::TeacherSignalPolicy;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -43,6 +46,16 @@ impl EducationIntervention {
     pub fn is_empty(&self) -> bool {
         self.state_items.is_empty() && self.action_biases.is_empty() && self.feedback.is_none()
     }
+
+    pub fn to_teacher_signal(&self, mode: TeacherMode) -> TeacherSignal {
+        self.action_biases
+            .iter()
+            .fold(
+                state_items_signal(mode, &self.state_items),
+                |signal, bias| signal.with_action_bias(&bias.action, bias.strength),
+            )
+            .with_optional_feedback(self.feedback.map(Feedback::from))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -57,6 +70,37 @@ pub enum ScaffoldFeedback {
     Punishment,
 }
 
+impl From<ScaffoldFeedback> for Feedback {
+    fn from(feedback: ScaffoldFeedback) -> Self {
+        match feedback {
+            ScaffoldFeedback::Reward => Self::Reward,
+            ScaffoldFeedback::Punishment => Self::Punishment,
+        }
+    }
+}
+
 fn keep_when<T>(condition: bool, value: Vec<T>) -> Vec<T> {
     if condition { value } else { Vec::new() }
+}
+
+fn state_items_signal(mode: TeacherMode, state_items: &[String]) -> TeacherSignal {
+    state_items
+        .iter()
+        .fold(TeacherSignal::new(mode), |signal, item| {
+            signal.with_state_item(item)
+        })
+}
+
+trait OptionalFeedback {
+    fn with_optional_feedback(self, feedback: Option<Feedback>) -> Self;
+}
+
+impl OptionalFeedback for TeacherSignal {
+    fn with_optional_feedback(self, feedback: Option<Feedback>) -> Self {
+        if let Some(feedback) = feedback {
+            self.with_feedback(feedback)
+        } else {
+            self
+        }
+    }
 }

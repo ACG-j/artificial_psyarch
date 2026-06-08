@@ -47,6 +47,14 @@ impl ScaffoldPhaseId {
             Self::TeacherOff | Self::ColdRetest => TeacherSignalPolicy::empty(),
         }
     }
+
+    pub fn default_strength(self) -> f32 {
+        DEFAULT_PHASES
+            .iter()
+            .find(|(phase, _)| *phase == self)
+            .map(|(_, strength)| *strength)
+            .unwrap_or_default()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

@@ -208,6 +208,32 @@ fn runtime_teacher_action_bias_is_stripped_outside_teacher_on() {
     });
     assert_eq!(fade.selected_action.as_deref(), Some("pull"));
 
+    let mut explicit_fade_runtime = APV21Runtime::default();
+    let explicit_fade = explicit_fade_runtime.tick(RuntimeTickInput {
+        observation: observation.clone(),
+        actions: actions.clone(),
+        teacher: TeacherSignal::new(TeacherMode::Fade).with_action_bias("push", 0.75),
+        feedback: None,
+        actual_successor: None,
+    });
+    assert_eq!(explicit_fade.selected_action.as_deref(), Some("push"));
+    assert!(
+        explicit_fade
+            .action_estimates
+            .iter()
+            .any(|estimate| estimate.action == "push" && estimate.teacher_bias_strength == 0.75)
+    );
+
+    let mut off_runtime = APV21Runtime::default();
+    let teacher_off = off_runtime.tick(RuntimeTickInput {
+        observation: observation.clone(),
+        actions: actions.clone(),
+        teacher: TeacherSignal::new(TeacherMode::TeacherOff).with_action_bias("push", 1.0),
+        feedback: None,
+        actual_successor: None,
+    });
+    assert_eq!(teacher_off.selected_action.as_deref(), Some("pull"));
+
     let mut teacher_on_runtime = APV21Runtime::default();
     let teacher_on = teacher_on_runtime.tick(RuntimeTickInput {
         observation,

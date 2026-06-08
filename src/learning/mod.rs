@@ -29,7 +29,9 @@ pub use protocol::{
 };
 pub use runner::{LessonRunReport, LessonRunner};
 pub use scaffold::{
-    ActionBias, EducationIntervention, ScaffoldAttempt, ScaffoldFeedback, ScaffoldPhase,
-    ScaffoldPhaseId, ScaffoldPhaseReport, ScaffoldRunReport, ScaffoldRunner, TeacherSignalPolicy,
+    ActionBias, EducationIntervention, MasteryPolicy, ScaffoldAttempt, ScaffoldBuildingBlock,
+    ScaffoldFeedback, ScaffoldPhase, ScaffoldPhaseId, ScaffoldPhaseReport, ScaffoldRunReport,
+    ScaffoldRunner, ScaffoldStep, SkillProtocolState, SkillScaffoldController, SkillScaffoldSpec,
+    StepActionBias, StepFeedback, TeacherSignalPolicy,
 };
 pub use session::{LearningSession, lesson_task_response, reserved_media_artifacts};

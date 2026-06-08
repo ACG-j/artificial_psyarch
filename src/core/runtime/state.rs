@@ -22,8 +22,11 @@ pub fn apply_observation(pool: &mut DualEnergyStatePool, observation: &RuntimeOb
 }
 
 pub fn apply_teacher_signal(pool: &mut DualEnergyStatePool, teacher: &TeacherSignal) {
-    if let Some(action) = teacher.action_bias() {
-        pool.control_attention(format!("action::{action}"), 1.0);
+    for item in teacher.visible_state_items() {
+        pool.observe(format!("teacher::{item}"));
+    }
+    for action in teacher_action_biases(teacher) {
+        pool.control_attention(format!("action::{}", action.action), action.strength);
     }
     if let Some(feedback) = teacher.learner_feedback() {
         pool.mark_feedback(format!("teacher_feedback::{feedback:?}"));
@@ -124,4 +127,22 @@ fn head_from_pool(
         candidate_count: scored.len(),
     });
     scored.into_iter().map(|(key, _)| key).collect()
+}
+
+fn teacher_action_biases(teacher: &TeacherSignal) -> Vec<super::types::TeacherActionBias> {
+    teacher
+        .action_bias()
+        .map(|action| super::types::TeacherActionBias {
+            action: action.to_owned(),
+            strength: 1.0,
+        })
+        .into_iter()
+        .chain(
+            teacher
+                .action_biases
+                .iter()
+                .filter(|bias| teacher.action_bias_strength(&bias.action) > 0.0)
+                .cloned(),
+        )
+        .collect()
 }

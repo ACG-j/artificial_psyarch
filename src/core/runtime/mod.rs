@@ -19,7 +19,8 @@ use state::{
     RStateConfig, apply_action_feedback, apply_observation, apply_teacher_signal, read_r_state,
 };
 pub use types::{
-    ActionFeedback, RuntimeObservation, RuntimeTickInput, RuntimeTickTrace, TeacherSignal,
+    ActionFeedback, RuntimeObservation, RuntimeTickInput, RuntimeTickTrace, TeacherActionBias,
+    TeacherSignal,
 };
 pub use validation::PredictionValidationTrace;
 
