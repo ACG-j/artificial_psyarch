@@ -12,6 +12,7 @@ use crate::experiments::records::{
     ExperimentEvent, ExperimentRecords, ExperimentRun, ExperimentSummary, PhaseRecord,
     validate_experiment_records,
 };
+use crate::experiments::registry::registered_experiments;
 use crate::experiments::sensor_assoc::{SensorAssocLearner, SensorAssocWorld};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,17 +27,10 @@ impl Default for ExperimentRunConfig {
 }
 
 pub fn run_all_experiment_records(config: ExperimentRunConfig) -> ExperimentRecords {
-    let mut experiments = vec![
-        run_count_loop_records(config),
-        run_feature_combo_records(config),
-        run_sensor_assoc_records(config),
-    ];
-    experiments.extend(run_no_solver_math_records(config));
-    experiments.push(run_math_fullchain_records(config));
-    experiments.push(run_long_run_records(config));
-    experiments.push(run_canvas_geometry_records(config));
-    experiments.push(run_multimodal_revision_records(config));
-    experiments.push(run_desktop_control_records(config));
+    let experiments = registered_experiments()
+        .into_iter()
+        .flat_map(|entry| (entry.run)(config))
+        .collect();
     let records = ExperimentRecords::new(experiments, Vec::new());
     let validation_errors = validate_experiment_records(&records);
     ExperimentRecords::new(records.experiments, validation_errors)

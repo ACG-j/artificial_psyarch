@@ -1,6 +1,7 @@
 use artificial_psyarch::gl::{
-    GlExecutionResult, GlOrchestrator, GlPermission, GlRequest, GlRequestKind, GlStepOutcome,
-    PermissionSet, SignedSkillPackage, SkillPackagePolicy, SkillPolicyDecision, SkillPolicyError,
+    GlExecutionResult, GlOrchestrator, GlPermission, GlRegistryEntry, GlRequest, GlRequestKind,
+    GlStepOutcome, PermissionSet, SignedSkillPackage, SkillPackagePolicy, SkillPolicyDecision,
+    SkillPolicyError, default_interactive_entries,
 };
 use artificial_psyarch::learning::{ArtifactKind, ArtifactRef, MediaOutput};
 use artificial_psyarch::runtime::APV21Runtime;
@@ -57,6 +58,27 @@ fn gl_tool_translation_uses_registered_tool_names() {
     assert_eq!(plan.request_id, "tool-plan");
     assert!(plan.requires_confirmation);
     assert_eq!(plan.steps.len(), 1);
+}
+
+#[test]
+fn gl_registry_default_entries_are_plugin_descriptors() {
+    let names: Vec<_> = default_interactive_entries()
+        .into_iter()
+        .map(|entry| match entry {
+            GlRegistryEntry::Tool(tool) => tool.name,
+            GlRegistryEntry::Action(action) => action.name,
+        })
+        .collect();
+
+    assert_eq!(
+        names,
+        vec![
+            "export_trace",
+            "render_media",
+            "ap_runtime_tick",
+            "ap_train_feedback"
+        ]
+    );
 }
 
 #[test]

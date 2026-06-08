@@ -64,29 +64,27 @@ pub struct GlRegistry {
     actions: HashMap<String, ActionRegistration>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GlRegistryEntry {
+    Tool(ToolRegistration),
+    Action(ActionRegistration),
+}
+
+impl GlRegistryEntry {
+    fn register(self, registry: &mut GlRegistry) {
+        match self {
+            Self::Tool(tool) => registry.register_tool(tool),
+            Self::Action(action) => registry.register_action(action),
+        }
+    }
+}
+
 impl GlRegistry {
     pub fn with_default_interactive_tools() -> Self {
         let mut registry = Self::default();
-        registry.register_tool(ToolRegistration::new(
-            "export_trace",
-            GlPermission::ExportTrace,
-            "export AP runtime trace log",
-        ));
-        registry.register_tool(ToolRegistration::new(
-            "render_media",
-            GlPermission::RenderMedia,
-            "render image/audio artifact references",
-        ));
-        registry.register_action(ActionRegistration::new(
-            "ap_runtime_tick",
-            GlPermission::ProbeRuntime,
-            "run APV21 runtime probe tick",
-        ));
-        registry.register_action(ActionRegistration::new(
-            "ap_train_feedback",
-            GlPermission::LearnMemory,
-            "write controlled feedback memory into AP runtime",
-        ));
+        default_interactive_entries()
+            .into_iter()
+            .for_each(|entry| entry.register(&mut registry));
         registry
     }
 
@@ -129,6 +127,49 @@ impl GlRegistry {
             .ok_or_else(|| RegistryError::UnknownAction(invocation.action_name.clone()))?;
         Ok(permissions.decide(registration.required_permission))
     }
+}
+
+pub fn default_interactive_entries() -> Vec<GlRegistryEntry> {
+    [
+        tool_entry(
+            "export_trace",
+            GlPermission::ExportTrace,
+            "export AP runtime trace log",
+        ),
+        tool_entry(
+            "render_media",
+            GlPermission::RenderMedia,
+            "render image/audio artifact references",
+        ),
+        action_entry(
+            "ap_runtime_tick",
+            GlPermission::ProbeRuntime,
+            "run APV21 runtime probe tick",
+        ),
+        action_entry(
+            "ap_train_feedback",
+            GlPermission::LearnMemory,
+            "write controlled feedback memory into AP runtime",
+        ),
+    ]
+    .into_iter()
+    .collect()
+}
+
+fn tool_entry(
+    name: impl Into<String>,
+    permission: GlPermission,
+    description: impl Into<String>,
+) -> GlRegistryEntry {
+    GlRegistryEntry::Tool(ToolRegistration::new(name, permission, description))
+}
+
+fn action_entry(
+    name: impl Into<String>,
+    permission: GlPermission,
+    description: impl Into<String>,
+) -> GlRegistryEntry {
+    GlRegistryEntry::Action(ActionRegistration::new(name, permission, description))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

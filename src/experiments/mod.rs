@@ -8,4 +8,5 @@ pub mod math_fullchain;
 pub mod math_slice;
 pub mod multimodal_revision;
 pub mod records;
+pub mod registry;
 pub mod sensor_assoc;

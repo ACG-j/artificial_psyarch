@@ -10,8 +10,8 @@ pub use orchestrator::{
 };
 pub use permissions::{GlPermission, PermissionDecision, PermissionSet};
 pub use registry::{
-    ActionInvocation, ActionRegistration, GlRegistry, RegistryError, ToolInvocation,
-    ToolRegistration,
+    ActionInvocation, ActionRegistration, GlRegistry, GlRegistryEntry, RegistryError,
+    ToolInvocation, ToolRegistration, default_interactive_entries,
 };
 pub use skill_policy::{
     SignedSkillPackage, SkillPackagePolicy, SkillPolicyDecision, SkillPolicyError,

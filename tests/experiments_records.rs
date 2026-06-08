@@ -1,6 +1,30 @@
 use artificial_psyarch::experiments::local_runner::{
     ExperimentRunConfig, run_all_experiment_records,
 };
+use artificial_psyarch::experiments::registry::registered_experiments;
+
+#[test]
+fn experiment_registry_entries_are_self_describing_plugins() {
+    let plugin_ids: Vec<_> = registered_experiments()
+        .into_iter()
+        .map(|entry| entry.plugin_id)
+        .collect();
+
+    assert_eq!(
+        plugin_ids,
+        vec![
+            "count_loop",
+            "feature_combo",
+            "sensor_assoc",
+            "math_slice",
+            "math_fullchain",
+            "long_run",
+            "canvas_geometry",
+            "multimodal_revision",
+            "desktop_control",
+        ]
+    );
+}
 
 #[test]
 fn local_experiment_records_cover_all_core_experiments() {
