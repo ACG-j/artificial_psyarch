@@ -587,6 +587,33 @@ TUI 普通聊天已经会先经过语言接地：
 
 聊天 trace 会出现类似 `language frame:request/service/help -> dialog:serve-request` 的记录。这里不是按固定句子硬编码判断，而是用训练得到的 feature-frame 分数预测状态。
 
+可以从 TUI 导入外部语言接地数据：
+
+```text
+/import-language
+/import-language path/to/language-grounding.jsonl
+```
+
+不带路径时默认读取 `.ap/exports/language/language-grounding.jsonl`。JSONL 每行一个样本：
+
+```json
+{"text":"请你帮我处理","context":"用户请求帮助","expected_frame":"frame:request/service/help","split":"train"}
+{"text":"说明一下依据","context":"需要解释","expected_frame":"frame:question/reason/explain","split":"holdout"}
+```
+
+也支持 JSON 对象格式：
+
+```json
+{
+  "train": [
+    {"text":"我不知道怎么做","context":"需要澄清","expected_frame":"frame:uncertain/gap/clarify"}
+  ],
+  "holdout": [
+    {"text":"这个结果很好","context":"用户评价","expected_frame":"frame:evaluation/feedback/evaluate"}
+  ]
+}
+```
+
 运行相关测试：
 
 ```bash

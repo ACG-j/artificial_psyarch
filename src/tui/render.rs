@@ -4,8 +4,9 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph, Wrap};
 
-use super::app::{AppState, FocusPane};
+use super::app::AppState;
 use super::editor::TextInput;
+use super::focus::FocusPane;
 use super::panel_text::{borrowed_lines, borrowed_lines_rev, owned_lines};
 use super::text::{fit_owned, fit_text};
 

@@ -1,10 +1,14 @@
 pub mod app;
+pub mod chat;
 pub mod editor;
+pub mod focus;
 pub mod i18n;
 pub mod input;
 pub mod language_bridge;
+pub mod language_commands;
 pub mod learning_commands;
 pub mod panel_text;
+pub mod persistence;
 pub mod render;
 pub mod runtime_bridge;
 pub mod terminal_io;

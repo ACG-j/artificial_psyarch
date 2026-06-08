@@ -37,11 +37,18 @@ pub struct LanguageGroundingWorld {
 }
 
 impl LanguageGroundingWorld {
-    pub fn canonical() -> Self {
+    pub fn new(
+        train_items: Vec<LanguageGroundingStimulus>,
+        holdout_items: Vec<LanguageGroundingStimulus>,
+    ) -> Self {
         Self {
-            train_items: train_items(),
-            holdout_items: holdout_items(),
+            train_items,
+            holdout_items,
         }
+    }
+
+    pub fn canonical() -> Self {
+        Self::new(train_items(), holdout_items())
     }
 
     pub fn train_items(&self) -> &[LanguageGroundingStimulus] {

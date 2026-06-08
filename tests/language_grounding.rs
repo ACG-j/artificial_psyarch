@@ -1,7 +1,8 @@
 use artificial_psyarch::ap::{Feedback, TeacherMode};
 use artificial_psyarch::language_core::{
     DialogAct, LanguageFrame, LanguageGroundingLearner, LanguageGroundingWorld,
-    run_language_grounding_phase, train_language_grounding, understand_dialog,
+    language_world_from_json_text, run_language_grounding_phase, train_language_grounding,
+    understand_dialog,
 };
 
 #[test]
@@ -118,4 +119,48 @@ fn assert_dialog_act(
     let understanding = understand_dialog(learner, text, context);
 
     assert_eq!(understanding.act, expected);
+}
+
+#[test]
+fn language_grounding_imports_jsonl_training_records() {
+    let dataset = r#"
+{"id":"L0","text":"请你帮我处理","context":"用户请求帮助","expected_frame":"frame:request/service/help","split":"train"}
+{"id":"L1","text":"说明一下依据","context":"需要解释","expected_frame":"frame:question/reason/explain","split":"holdout"}
+"#;
+
+    let world = language_world_from_json_text(dataset).unwrap();
+
+    assert_eq!(world.train_items().len(), 1);
+    assert_eq!(world.holdout_items().len(), 1);
+    assert_eq!(
+        world.train_items()[0].expected_frame,
+        LanguageFrame::REQUEST
+    );
+    assert_eq!(
+        world.holdout_items()[0].expected_frame,
+        LanguageFrame::EXPLAIN
+    );
+}
+
+#[test]
+fn language_grounding_imports_split_json_dataset() {
+    let dataset = r#"{
+  "train": [
+    {"text":"我不知道怎么做","context":"需要澄清","expected_frame":"frame:uncertain/gap/clarify"}
+  ],
+  "holdout": [
+    {"text":"这个结果很好","context":"用户评价","expected_frame":"frame:evaluation/feedback/evaluate"}
+  ]
+}"#;
+
+    let world = language_world_from_json_text(dataset).unwrap();
+
+    assert_eq!(
+        world.train_items()[0].expected_frame,
+        LanguageFrame::UNCERTAIN
+    );
+    assert_eq!(
+        world.holdout_items()[0].expected_frame,
+        LanguageFrame::EVALUATE
+    );
 }

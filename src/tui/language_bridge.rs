@@ -12,16 +12,20 @@ pub struct LanguageDialogBridge {
 impl Default for LanguageDialogBridge {
     fn default() -> Self {
         let world = LanguageGroundingWorld::canonical();
+        Self::train_from_world(&world, 5)
+    }
+}
+
+impl LanguageDialogBridge {
+    pub fn train_from_world(world: &LanguageGroundingWorld, repeats: usize) -> Self {
         let mut learner = LanguageGroundingLearner::default();
-        train_language_grounding(&world, &mut learner, 5);
+        train_language_grounding(world, &mut learner, repeats);
         Self {
             learner,
             context_lines: Vec::new(),
         }
     }
-}
 
-impl LanguageDialogBridge {
     pub fn understand(&self, text: &str) -> DialogUnderstanding {
         understand_dialog(&self.learner, text, &self.context())
     }

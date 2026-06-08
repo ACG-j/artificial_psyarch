@@ -49,6 +49,10 @@ impl WorkspacePaths {
     pub fn agent_request(&self, name: &str) -> PathBuf {
         self.root.join("exports/lessons").join(name)
     }
+
+    pub fn language_dataset(&self, name: &str) -> PathBuf {
+        self.root.join("exports/language").join(name)
+    }
 }
 
 impl Default for WorkspacePaths {

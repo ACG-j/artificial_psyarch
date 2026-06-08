@@ -1,4 +1,4 @@
-use super::app::FocusPane;
+use super::focus::FocusPane;
 
 const ZH_PANE_TITLES: [&str; 5] = ["聊天", "学习队列", "AP 状态", "追踪 / 审计", "产物"];
 const EN_PANE_TITLES: [&str; 5] = [

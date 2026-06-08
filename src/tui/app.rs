@@ -8,15 +8,18 @@ use crate::learning::{
     PlannedLesson, read_learning_request, reserved_media_artifacts, write_lesson_bundle,
 };
 use crate::runtime::{APV21Runtime, RuntimeTickTrace};
-use crate::workspace::{WorkspacePaths, ensure_parent};
+use crate::workspace::WorkspacePaths;
 use ratatui::termwiz::input::InputEvent;
 use std::path::PathBuf;
 
 use super::editor::TextInput;
+use super::focus::FocusPane;
 use super::i18n::{UiLanguage, UiText};
 use super::input::{AppCommand, InputFilter};
 use super::language_bridge::LanguageDialogBridge;
+use super::language_commands::apply_language_command;
 use super::learning_commands;
+use super::persistence::{initial_trace, load_learning_session};
 use super::runtime_bridge::{apply_text_command_line, default_runtime_actions};
 use super::worker::{
     MathReportJob, MathReportResult, QueuedLessonsJob, QueuedLessonsResult, TuiWorker, WorkerEvent,
@@ -205,31 +208,13 @@ impl AppState {
         if apply_text_command_line(self, &text) {
             return;
         }
+        if apply_language_command(self, &text) {
+            return;
+        }
         match learn_command_goal(&text) {
             Some(goal) => self.queue_user_lesson_goal(goal),
             None => self.answer_chat_message(text),
         }
-    }
-
-    fn answer_chat_message(&mut self, question: String) {
-        let understanding = self.language_dialog.understand(&question);
-        let report = self.probe_question(&question);
-        let answer = probe_answer(&report);
-        self.chat.push(self.text().user_message(&question));
-        self.chat.push(
-            self.text()
-                .ap_message(&grounded_chat_answer(&understanding, &answer)),
-        );
-        self.trace.push(understanding.trace_line());
-        self.trace.push(format!(
-            "language grounding rows={}",
-            self.language_dialog.learned_rows()
-        ));
-        self.trace
-            .push("teacher-off chat probe completed".to_owned());
-        self.language_dialog.record_turn("user", &question);
-        self.language_dialog.record_turn("ap", &answer);
-        self.sync_learning_outputs(std::slice::from_ref(&report));
     }
 
     fn queue_user_lesson_goal(&mut self, goal: String) {
@@ -377,7 +362,7 @@ impl AppState {
             return;
         }
         let report = self.probe_question(&question);
-        let answer = probe_answer(&report);
+        let answer = super::chat::probe_answer(&report);
         self.chat.push(self.text().user_message(&question));
         self.chat.push(self.text().ap_message(&answer));
         self.trace.push("teacher-off probe completed".to_owned());
@@ -385,50 +370,12 @@ impl AppState {
         self.sync_learning_outputs(std::slice::from_ref(&report));
     }
 
-    fn probe_question(&mut self, question: &str) -> LessonRunReport {
-        let response = PlannedLesson.plan_lesson(AgentLearningRequest::probe_text(
-            format!("probe-{}", self.reports.len()),
-            question.to_owned(),
-        ));
-        self.learning.probe_lesson(&response.lesson)
-    }
-
     pub(crate) fn sync_learning_outputs(&mut self, reports: &[LessonRunReport]) {
-        self.artifacts.extend(report_artifacts(reports));
-        self.trace.extend(reports.iter().map(report_summary));
+        self.artifacts
+            .extend(super::chat::report_artifacts(reports));
+        self.trace
+            .extend(reports.iter().map(super::chat::report_summary));
         self.reports.extend(reports.iter().cloned());
-    }
-
-    pub(crate) fn save_learning_session(&mut self, reports: &[LessonRunReport]) {
-        let Some(lesson_id) = reports.last().map(|report| report.lesson_id.as_str()) else {
-            return;
-        };
-        self.archive_current_skill();
-        if let Err(error) = ensure_parent(&self.skill_path) {
-            self.trace.push(format!("skill directory failed: {error}"));
-            return;
-        }
-        match self
-            .learning
-            .save_skill_package(&self.skill_path, "ap-tui", lesson_id)
-        {
-            Ok(()) => self
-                .trace
-                .push(format!("saved skill package {}", self.skill_path.display())),
-            Err(error) => self.trace.push(format!("skill save failed: {error}")),
-        }
-    }
-
-    fn archive_current_skill(&mut self) {
-        if !self.skill_path.exists() {
-            return;
-        }
-        let archive_path = self
-            .workspace
-            .interactive_skill_history(&format!("skill-{}.apbin", self.reports.len()));
-        if let Err(error) = copy_existing_skill(&self.skill_path, &archive_path) {
-            self.trace.push(format!("skill archive failed: {error}"));
-        }
     }
 
     fn export_last_report(&mut self) {
@@ -483,36 +430,6 @@ impl AppState {
         self.busy_jobs = self.busy_jobs.saturating_sub(1);
         event.apply_to(self);
     }
-}
-
-fn copy_existing_skill(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
-    ensure_parent(to)?;
-    std::fs::copy(from, to).map(|_| ())
-}
-
-fn load_learning_session(path: &PathBuf) -> (LearningSession, String) {
-    match LearningSession::load_or_new("interactive", path) {
-        Ok(session) => {
-            let message = if path.exists() {
-                format!("loaded skill package {}", path.display())
-            } else {
-                format!("skill package will be saved to {}", path.display())
-            };
-            (session, message)
-        }
-        Err(error) => (
-            LearningSession::new("interactive"),
-            format!("skill load failed: {error}; starting empty session"),
-        ),
-    }
-}
-
-fn initial_trace(persistence_trace: String, text: UiText) -> Vec<String> {
-    vec![
-        text.teacher_off_audit().to_owned(),
-        persistence_trace,
-        text.runtime_commands().to_owned(),
-    ]
 }
 
 fn learn_command_goal(text: &str) -> Option<String> {
@@ -570,75 +487,6 @@ impl Default for AppState {
     }
 }
 
-fn report_summary(report: &LessonRunReport) -> String {
-    format!(
-        "{} train={:.2} holdout={:.2} status={:?}",
-        report.lesson_id,
-        report.skill_report.train_accuracy(),
-        report.skill_report.holdout_accuracy(),
-        report.skill_report.status
-    )
-}
-
-fn probe_answer(report: &LessonRunReport) -> String {
-    report
-        .holdout_attempts
-        .first()
-        .map(|attempt| attempt.response.clone())
-        .unwrap_or_else(|| "NoAnswer".to_owned())
-}
-
-fn grounded_chat_answer(
-    understanding: &crate::language_core::DialogUnderstanding,
-    answer: &str,
-) -> String {
-    format!(
-        "{} | frame={} | {}",
-        answer, understanding.frame_label, understanding.response_hint
-    )
-}
-
-fn report_artifacts(reports: &[LessonRunReport]) -> Vec<ArtifactRef> {
-    reports
-        .iter()
-        .flat_map(|report| report.skill_report.artifacts.iter().cloned())
-        .collect()
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FocusPane {
-    Chat,
-    Queue,
-    State,
-    Trace,
-    Artifacts,
-}
-
-const FOCUS_PANES: [FocusPane; 5] = [
-    FocusPane::Chat,
-    FocusPane::Queue,
-    FocusPane::State,
-    FocusPane::Trace,
-    FocusPane::Artifacts,
-];
-
-impl FocusPane {
-    fn next(self) -> Self {
-        let current = FOCUS_PANES
-            .iter()
-            .position(|pane| *pane == self)
-            .unwrap_or_default();
-        FOCUS_PANES[(current + 1) % FOCUS_PANES.len()]
-    }
-
-    pub(crate) fn index(self) -> usize {
-        FOCUS_PANES
-            .iter()
-            .position(|pane| *pane == self)
-            .unwrap_or_default()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -684,6 +532,35 @@ mod tests {
 
         assert_eq!(app.queue.len(), 1);
         assert!(app.chat.iter().any(|line| line.contains("learn shape")));
+    }
+
+    #[test]
+    fn import_language_command_retrains_dialog_bridge() {
+        let mut app = AppState::new();
+        let path = std::env::temp_dir().join(format!("ap-language-{}.jsonl", std::process::id()));
+        std::fs::write(
+            &path,
+            r#"{"text":"请你帮我处理","context":"用户请求帮助","expected_frame":"frame:request/service/help","split":"train"}
+{"text":"为什么这样","context":"需要解释","expected_frame":"frame:question/reason/explain","split":"train"}
+"#,
+        )
+        .unwrap();
+
+        app.input
+            .insert_str(&format!("/import-language {}", path.display()));
+        app.submit_input();
+        let _ = std::fs::remove_file(&path);
+
+        assert!(
+            app.trace
+                .iter()
+                .any(|line| line.contains("language dataset imported"))
+        );
+        assert!(
+            app.chat
+                .iter()
+                .any(|line| line.contains("language grounding dataset loaded"))
+        );
     }
 
     #[test]
