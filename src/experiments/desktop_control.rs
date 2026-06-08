@@ -10,12 +10,16 @@ use crate::experiments::local_runner::{ExperimentRunConfig, run_desktop_control_
 use crate::experiments::records::ExperimentRun;
 use crate::experiments::registry::ExperimentRegistryEntry;
 
-pub fn registry_entry() -> ExperimentRegistryEntry {
-    ExperimentRegistryEntry::new("desktop_control", run_registry_entry)
+pub const fn registry_entry() -> ExperimentRegistryEntry {
+    ExperimentRegistryEntry::new(90, "desktop_control", run_registry_entry)
 }
 
 fn run_registry_entry(config: ExperimentRunConfig) -> Vec<ExperimentRun> {
     vec![run_desktop_control_records(config)]
+}
+
+inventory::submit! {
+    registry_entry()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

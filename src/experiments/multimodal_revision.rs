@@ -10,12 +10,16 @@ use crate::experiments::local_runner::{ExperimentRunConfig, run_multimodal_revis
 use crate::experiments::records::ExperimentRun;
 use crate::experiments::registry::ExperimentRegistryEntry;
 
-pub fn registry_entry() -> ExperimentRegistryEntry {
-    ExperimentRegistryEntry::new("multimodal_revision", run_registry_entry)
+pub const fn registry_entry() -> ExperimentRegistryEntry {
+    ExperimentRegistryEntry::new(80, "multimodal_revision", run_registry_entry)
 }
 
 fn run_registry_entry(config: ExperimentRunConfig) -> Vec<ExperimentRun> {
     vec![run_multimodal_revision_records(config)]
+}
+
+inventory::submit! {
+    registry_entry()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]

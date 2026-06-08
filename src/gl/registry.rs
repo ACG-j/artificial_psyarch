@@ -70,6 +70,68 @@ pub enum GlRegistryEntry {
     Action(ActionRegistration),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GlRegistryDescriptor {
+    pub order: u16,
+    pub kind: GlRegistryDescriptorKind,
+    pub name: &'static str,
+    pub required_permission: GlPermission,
+    pub description: &'static str,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GlRegistryDescriptorKind {
+    Tool,
+    Action,
+}
+
+impl GlRegistryDescriptor {
+    pub const fn tool(
+        order: u16,
+        name: &'static str,
+        required_permission: GlPermission,
+        description: &'static str,
+    ) -> Self {
+        Self {
+            order,
+            kind: GlRegistryDescriptorKind::Tool,
+            name,
+            required_permission,
+            description,
+        }
+    }
+
+    pub const fn action(
+        order: u16,
+        name: &'static str,
+        required_permission: GlPermission,
+        description: &'static str,
+    ) -> Self {
+        Self {
+            order,
+            kind: GlRegistryDescriptorKind::Action,
+            name,
+            required_permission,
+            description,
+        }
+    }
+
+    fn entry(self) -> GlRegistryEntry {
+        match self.kind {
+            GlRegistryDescriptorKind::Tool => GlRegistryEntry::Tool(ToolRegistration::new(
+                self.name,
+                self.required_permission,
+                self.description,
+            )),
+            GlRegistryDescriptorKind::Action => GlRegistryEntry::Action(ActionRegistration::new(
+                self.name,
+                self.required_permission,
+                self.description,
+            )),
+        }
+    }
+}
+
 impl GlRegistryEntry {
     fn register(self, registry: &mut GlRegistry) {
         match self {
@@ -130,46 +192,53 @@ impl GlRegistry {
 }
 
 pub fn default_interactive_entries() -> Vec<GlRegistryEntry> {
-    [
-        tool_entry(
-            "export_trace",
-            GlPermission::ExportTrace,
-            "export AP runtime trace log",
-        ),
-        tool_entry(
-            "render_media",
-            GlPermission::RenderMedia,
-            "render image/audio artifact references",
-        ),
-        action_entry(
-            "ap_runtime_tick",
-            GlPermission::ProbeRuntime,
-            "run APV21 runtime probe tick",
-        ),
-        action_entry(
-            "ap_train_feedback",
-            GlPermission::LearnMemory,
-            "write controlled feedback memory into AP runtime",
-        ),
-    ]
-    .into_iter()
-    .collect()
+    let mut descriptors = inventory::iter::<GlRegistryDescriptor>
+        .into_iter()
+        .copied()
+        .collect::<Vec<_>>();
+    descriptors.sort_by_key(|descriptor| (descriptor.order, descriptor.name));
+    descriptors
+        .into_iter()
+        .map(GlRegistryDescriptor::entry)
+        .collect()
 }
 
-fn tool_entry(
-    name: impl Into<String>,
-    permission: GlPermission,
-    description: impl Into<String>,
-) -> GlRegistryEntry {
-    GlRegistryEntry::Tool(ToolRegistration::new(name, permission, description))
+inventory::collect!(GlRegistryDescriptor);
+
+inventory::submit! {
+    GlRegistryDescriptor::tool(
+        10,
+        "export_trace",
+        GlPermission::ExportTrace,
+        "export AP runtime trace log",
+    )
 }
 
-fn action_entry(
-    name: impl Into<String>,
-    permission: GlPermission,
-    description: impl Into<String>,
-) -> GlRegistryEntry {
-    GlRegistryEntry::Action(ActionRegistration::new(name, permission, description))
+inventory::submit! {
+    GlRegistryDescriptor::tool(
+        20,
+        "render_media",
+        GlPermission::RenderMedia,
+        "render image/audio artifact references",
+    )
+}
+
+inventory::submit! {
+    GlRegistryDescriptor::action(
+        30,
+        "ap_runtime_tick",
+        GlPermission::ProbeRuntime,
+        "run APV21 runtime probe tick",
+    )
+}
+
+inventory::submit! {
+    GlRegistryDescriptor::action(
+        40,
+        "ap_train_feedback",
+        GlPermission::LearnMemory,
+        "write controlled feedback memory into AP runtime",
+    )
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

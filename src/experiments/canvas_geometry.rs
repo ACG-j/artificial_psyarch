@@ -10,12 +10,16 @@ use crate::experiments::local_runner::{ExperimentRunConfig, run_canvas_geometry_
 use crate::experiments::records::ExperimentRun;
 use crate::experiments::registry::ExperimentRegistryEntry;
 
-pub fn registry_entry() -> ExperimentRegistryEntry {
-    ExperimentRegistryEntry::new("canvas_geometry", run_registry_entry)
+pub const fn registry_entry() -> ExperimentRegistryEntry {
+    ExperimentRegistryEntry::new(70, "canvas_geometry", run_registry_entry)
 }
 
 fn run_registry_entry(config: ExperimentRunConfig) -> Vec<ExperimentRun> {
     vec![run_canvas_geometry_records(config)]
+}
+
+inventory::submit! {
+    registry_entry()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

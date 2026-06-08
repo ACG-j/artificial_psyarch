@@ -12,6 +12,7 @@ path = "src/lib.rs"
 
 [dependencies]
 bincode = { version = "2", features = ["serde"] }
+inventory = "0.3"
 linkme = "0.3.36"
 ratatui = { version = "0.30.1", default-features = false, features = ["termwiz"] }
 serde = { version = "1", features = ["derive"] }

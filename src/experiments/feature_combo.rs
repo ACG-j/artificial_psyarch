@@ -10,12 +10,16 @@ use crate::experiments::local_runner::{ExperimentRunConfig, run_feature_combo_re
 use crate::experiments::records::ExperimentRun;
 use crate::experiments::registry::ExperimentRegistryEntry;
 
-pub fn registry_entry() -> ExperimentRegistryEntry {
-    ExperimentRegistryEntry::new("feature_combo", run_registry_entry)
+pub const fn registry_entry() -> ExperimentRegistryEntry {
+    ExperimentRegistryEntry::new(20, "feature_combo", run_registry_entry)
 }
 
 fn run_registry_entry(config: ExperimentRunConfig) -> Vec<ExperimentRun> {
     vec![run_feature_combo_records(config)]
+}
+
+inventory::submit! {
+    registry_entry()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]

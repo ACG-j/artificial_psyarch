@@ -10,12 +10,16 @@ use crate::experiments::local_runner::{ExperimentRunConfig, run_math_fullchain_r
 use crate::experiments::records::ExperimentRun;
 use crate::experiments::registry::ExperimentRegistryEntry;
 
-pub fn registry_entry() -> ExperimentRegistryEntry {
-    ExperimentRegistryEntry::new("math_fullchain", run_registry_entry)
+pub const fn registry_entry() -> ExperimentRegistryEntry {
+    ExperimentRegistryEntry::new(50, "math_fullchain", run_registry_entry)
 }
 
 fn run_registry_entry(config: ExperimentRunConfig) -> Vec<ExperimentRun> {
     vec![run_math_fullchain_records(config)]
+}
+
+inventory::submit! {
+    registry_entry()
 }
 use crate::core::skill_registry::{
     SkillBoundary, SkillDependency, SkillEvidence, SkillManifest, SkillRegistry, SkillRegistryError,

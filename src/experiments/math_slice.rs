@@ -12,12 +12,16 @@ use crate::experiments::registry::ExperimentRegistryEntry;
 
 const MAX_MATH_ANSWER: u16 = 24;
 
-pub fn registry_entry() -> ExperimentRegistryEntry {
-    ExperimentRegistryEntry::new("math_slice", run_registry_entry)
+pub const fn registry_entry() -> ExperimentRegistryEntry {
+    ExperimentRegistryEntry::new(40, "math_slice", run_registry_entry)
 }
 
 fn run_registry_entry(config: ExperimentRunConfig) -> Vec<ExperimentRun> {
     run_no_solver_math_records(config)
+}
+
+inventory::submit! {
+    registry_entry()
 }
 
 #[repr(usize)]

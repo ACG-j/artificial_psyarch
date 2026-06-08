@@ -18,12 +18,16 @@ pub enum CountAction {
 
 pub const COUNT_ACTIONS: [CountAction; 2] = [CountAction::Add, CountAction::Remove];
 
-pub fn registry_entry() -> ExperimentRegistryEntry {
-    ExperimentRegistryEntry::new("count_loop", run_registry_entry)
+pub const fn registry_entry() -> ExperimentRegistryEntry {
+    ExperimentRegistryEntry::new(10, "count_loop", run_registry_entry)
 }
 
 fn run_registry_entry(config: ExperimentRunConfig) -> Vec<ExperimentRun> {
     vec![run_count_loop_records(config)]
+}
+
+inventory::submit! {
+    registry_entry()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
