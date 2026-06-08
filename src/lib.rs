@@ -5,6 +5,7 @@
 //! dual-energy state pool, action-feedback memory, teacher-off evaluation, and
 //! skill reload.
 
+pub mod codec;
 pub mod core;
 pub mod experiments;
 pub mod gl;
