@@ -582,18 +582,18 @@ action     动作倾向，例如 greet / repair / protect / help / explain / cor
 TUI 普通聊天已经会先经过语言接地：
 
 ```text
-用户输入 -> LanguageGroundingLearner -> DialogUnderstanding -> ResponsePolicy -> teacher-off probe
+用户输入 -> LanguageGroundingLearner -> DialogUnderstanding -> ResponsePolicy -> ResponseSurface -> teacher-off probe
 ```
 
 聊天 trace 会出现类似 `language frame:request/service/help -> dialog:serve-request` 的记录。这里不是按固定句子硬编码判断，而是用训练得到的 feature-frame 分数预测状态。
 
-TUI 普通聊天现在显示的是白箱策略标签，例如：
+TUI 普通聊天主窗口显示面向用户的短回复，例如：
 
 ```text
-policy=response:task-plan | grounded=dialog:serve-request | frame=frame:request/service/help
+我会先识别目标和约束，再给出可执行的下一步。
 ```
 
-`ResponsePolicy` 也是训练出来的策略层，用来决定“应该采用哪类响应行为”。它还不是自然语言生成器，不会把代码里的固定句子伪装成学会聊天。
+`ResponsePolicy` 也是训练出来的策略层，用来决定“应该采用哪类响应行为”。白箱标签、frame 和 evidence 会进入 trace，不直接显示在聊天主窗口。`ResponseSurface` 负责把策略映射到可读回复；它是独立的表述层，后续可以继续用外部数据训练或替换为 LLM 生成。
 
 可以从 TUI 导入外部语言接地数据：
 

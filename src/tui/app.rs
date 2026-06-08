@@ -397,20 +397,18 @@ mod tests {
                 .any(|line| line.contains("dialog:serve-request"))
         );
         assert!(
-            app.chat
+            app.trace
                 .iter()
                 .any(|line| line.contains("frame:request/service/help"))
         );
         assert!(
-            app.chat
+            app.trace
                 .iter()
-                .any(|line| line.contains("grounded=dialog:serve-request"))
+                .any(|line| line.contains("response policy response:task-plan"))
         );
-        assert!(
-            app.chat
-                .iter()
-                .any(|line| line.contains("policy=response:task-plan"))
-        );
+        assert!(app.chat.iter().any(|line| line.contains("可执行的下一步")));
+        assert!(!app.chat.iter().any(|line| line.contains("policy=")));
+        assert!(!app.chat.iter().any(|line| line.contains("grounded=")));
         assert!(!app.chat.iter().any(|line| line.contains("ObserveText")));
         assert!(
             app.trace
@@ -427,11 +425,13 @@ mod tests {
         app.submit_input();
 
         assert!(
-            app.chat
+            app.trace
                 .iter()
-                .any(|line| line.contains("policy=response:brief-acknowledge"))
+                .any(|line| line.contains("response policy response:brief-acknowledge"))
         );
+        assert!(!app.chat.iter().any(|line| line.contains("policy=")));
         assert!(!app.chat.iter().any(|line| line.contains("你好，我在")));
+        assert!(app.chat.iter().any(|line| line.contains("继续说")));
     }
 
     #[test]

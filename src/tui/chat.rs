@@ -1,4 +1,3 @@
-use crate::language_core::{DialogUnderstanding, ResponsePolicyDecision};
 use crate::learning::{
     AgentLearningRequest, ArtifactRef, LessonRunReport, LlmBridge, PlannedLesson,
 };
@@ -11,18 +10,23 @@ impl AppState {
         let policy = self
             .language_dialog
             .response_policy(&understanding, &question);
+        let surface = self
+            .language_dialog
+            .response_surface(&understanding, &policy, &question);
         let report = self.probe_question(&question);
         let answer = probe_answer(&report);
         self.chat.push(self.text().user_message(&question));
-        self.chat.push(
-            self.text()
-                .ap_message(&grounded_chat_answer(&understanding, &policy)),
-        );
+        self.chat.push(self.text().ap_message(&surface.text));
         self.trace.push(understanding.trace_line());
         self.trace.push(format!(
             "response policy {} evidence={}",
             policy.policy_label,
             policy.evidence.join(",")
+        ));
+        self.trace.push(format!(
+            "response surface {} evidence={}",
+            surface.surface_id,
+            surface.evidence.join(",")
         ));
         self.trace
             .push(format!("teacher-off probe raw response={answer}"));
@@ -33,7 +37,7 @@ impl AppState {
         self.trace
             .push("teacher-off chat probe completed".to_owned());
         self.language_dialog.record_turn("user", &question);
-        self.language_dialog.record_turn("ap", &answer);
+        self.language_dialog.record_turn("ap", &surface.text);
         self.sync_learning_outputs(std::slice::from_ref(&report));
     }
 
@@ -62,18 +66,6 @@ pub(super) fn probe_answer(report: &LessonRunReport) -> String {
         .first()
         .map(|attempt| attempt.response.clone())
         .unwrap_or_else(|| "NoAnswer".to_owned())
-}
-
-pub(super) fn grounded_chat_answer(
-    understanding: &DialogUnderstanding,
-    policy: &ResponsePolicyDecision,
-) -> String {
-    format!(
-        "policy={} | grounded={} | frame={}",
-        policy.policy_label,
-        understanding.act.label(),
-        understanding.frame_label
-    )
 }
 
 pub(super) fn report_artifacts(reports: &[LessonRunReport]) -> Vec<ArtifactRef> {

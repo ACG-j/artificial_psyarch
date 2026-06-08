@@ -6,6 +6,7 @@ pub mod import;
 pub mod learner;
 pub mod response_policy;
 pub(crate) mod response_policy_curriculum;
+pub mod response_surface;
 
 pub use curriculum::{
     LanguageGroundingWorld, run_language_grounding_phase, train_language_grounding,
@@ -26,3 +27,4 @@ pub use response_policy::{
     ResponsePolicyStimulus, ResponsePolicyWorld, response_policy_features,
     response_policy_from_label, run_response_policy_phase, train_response_policy,
 };
+pub use response_surface::{ResponseSurfaceDecision, ResponseSurfaceLearner, surface_features};

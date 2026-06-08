@@ -1,13 +1,14 @@
 use crate::language_core::{
     DialogUnderstanding, LanguageGroundingLearner, LanguageGroundingWorld, ResponsePolicyDecision,
-    ResponsePolicyLearner, ResponsePolicyWorld, train_language_grounding, train_response_policy,
-    understand_dialog,
+    ResponsePolicyLearner, ResponsePolicyWorld, ResponseSurfaceDecision, ResponseSurfaceLearner,
+    train_language_grounding, train_response_policy, understand_dialog,
 };
 
 #[derive(Debug, Clone)]
 pub struct LanguageDialogBridge {
     learner: LanguageGroundingLearner,
     response_policy: ResponsePolicyLearner,
+    response_surface: ResponseSurfaceLearner,
     context_lines: Vec<String>,
 }
 
@@ -25,6 +26,7 @@ impl LanguageDialogBridge {
         Self {
             learner,
             response_policy: ResponsePolicyLearner::canonical_trained(),
+            response_surface: ResponseSurfaceLearner::canonical_trained(),
             context_lines: Vec::new(),
         }
     }
@@ -46,13 +48,25 @@ impl LanguageDialogBridge {
             .predict(understanding, text, &self.context())
     }
 
+    pub fn response_surface(
+        &self,
+        understanding: &DialogUnderstanding,
+        policy: &ResponsePolicyDecision,
+        text: &str,
+    ) -> ResponseSurfaceDecision {
+        self.response_surface
+            .predict(understanding, policy, text, &self.context())
+    }
+
     pub fn record_turn(&mut self, role: &str, text: &str) {
         self.context_lines.push(format!("{role}: {text}"));
         trim_context(&mut self.context_lines, 6);
     }
 
     pub fn learned_rows(&self) -> usize {
-        self.learner.memory_rows() + self.response_policy.memory_rows()
+        self.learner.memory_rows()
+            + self.response_policy.memory_rows()
+            + self.response_surface.memory_rows()
     }
 
     pub fn response_policy_rows(&self) -> usize {
