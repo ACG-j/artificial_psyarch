@@ -6,9 +6,20 @@ use crate::learning::model::{
 use crate::learning::protocol::{AgentLearningRequest, LlmBridge, PlannedLesson};
 use crate::learning::runner::LessonRunReport;
 
+const MIXED_COUNTING_LIMIT: u8 = 25;
+const BASIC_COUNTING_LIMIT: u8 = 25;
+
 pub fn generated_math_lesson(lesson_id: &str, values: impl IntoIterator<Item = u8>) -> Lesson {
     let values = values.into_iter().collect::<Vec<_>>();
-    lesson_from_tasks(lesson_id, math_tasks(&values))
+    lesson_from_tasks(
+        lesson_id,
+        [
+            count_scaffold_tasks(BASIC_COUNTING_LIMIT),
+            math_tasks(&values),
+        ]
+        .into_iter()
+        .flatten(),
+    )
 }
 
 pub fn generated_math_lesson_for_level(lesson_id: &str, level: MathDifficulty) -> Lesson {
@@ -105,13 +116,20 @@ impl MathDifficulty {
 
 fn mixed_tasks() -> Vec<LessonTask> {
     [
-        MathDifficulty::Basic,
-        MathDifficulty::MultiStep,
-        MathDifficulty::Parentheses,
+        count_scaffold_tasks(MIXED_COUNTING_LIMIT),
+        MathDifficulty::Basic.tasks(),
+        MathDifficulty::MultiStep.tasks(),
+        MathDifficulty::Parentheses.tasks(),
     ]
     .into_iter()
-    .flat_map(MathDifficulty::tasks)
+    .flatten()
     .collect()
+}
+
+fn count_scaffold_tasks(limit: u8) -> Vec<LessonTask> {
+    (0..limit)
+        .map(|left| ArithmeticQuestion::new("count", left, "+", 1).task())
+        .collect()
 }
 
 fn math_tasks(values: &[u8]) -> Vec<LessonTask> {
