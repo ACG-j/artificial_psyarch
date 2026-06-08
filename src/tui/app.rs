@@ -621,7 +621,7 @@ mod tests {
 
         assert_eq!(
             app.skill_path,
-            std::path::PathBuf::from(".ap/skills/interactive/current.json")
+            std::path::PathBuf::from(".ap/skills/interactive/current.apbin")
         );
     }
 }

@@ -156,7 +156,7 @@ impl LearnArgBuilder {
             agent_in: self.agent_in,
             agent_out: self.agent_out.or_else(|| {
                 (self.mode.unwrap_or_default() == LearnMode::Learn)
-                    .then(|| path_string(&paths.external_skill(&format!("{domain}-current.json"))))
+                    .then(|| path_string(&paths.external_skill(&format!("{domain}-current.apbin"))))
             }),
             mode: self.mode.unwrap_or_default(),
         })
@@ -287,7 +287,7 @@ impl std::fmt::Display for LearnArgError {
 impl std::error::Error for LearnArgError {}
 
 fn usage() -> &'static str {
-    "usage: ap_learn --input request.json|- [--output bundle.json|-] [--domain name] [--agent-in skill.json] [--agent-out skill.json] [--mode learn|probe]"
+    "usage: ap_learn --input request.json|- [--output bundle.json|-] [--domain name] [--agent-in skill.json|skill.apbin] [--agent-out skill.json|skill.apbin] [--mode learn|probe]"
 }
 
 impl LearnArgError {

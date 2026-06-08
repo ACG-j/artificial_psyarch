@@ -23,7 +23,7 @@ impl WorkspacePaths {
     }
 
     pub fn interactive_skill_current(&self) -> PathBuf {
-        self.root.join("skills/interactive/current.json")
+        self.root.join("skills/interactive/current.apbin")
     }
 
     pub fn interactive_skill_history(&self, name: &str) -> PathBuf {
@@ -79,7 +79,7 @@ mod tests {
         assert_eq!(paths.root(), Path::new(".ap"));
         assert_eq!(
             paths.interactive_skill_current(),
-            PathBuf::from(".ap/skills/interactive/current.json")
+            PathBuf::from(".ap/skills/interactive/current.apbin")
         );
     }
 

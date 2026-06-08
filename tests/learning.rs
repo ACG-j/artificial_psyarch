@@ -268,6 +268,27 @@ fn skill_package_round_trip_preserves_teacher_off_recall() {
 }
 
 #[test]
+fn skill_package_round_trip_supports_bincode_internal_codec() {
+    let package_path = "target/test-learned-skill-package.apbin";
+    let train_lesson = shape_lesson("lesson-train-bincode", TeacherMode::FeedbackOnly);
+    let probe_lesson = shape_lesson("lesson-probe-bincode", TeacherMode::TeacherOff);
+    let mut agent = LearnableAgent::new("agent");
+    let runner = LessonRunner::new("agent");
+
+    runner.run_with_agent(&mut agent, &train_lesson);
+    write_skill_package(
+        package_path,
+        &agent.export_skill_package("shape-skill", "lesson-train-bincode"),
+    )
+    .unwrap();
+    let mut loaded = LearnableAgent::from_skill_package(read_skill_package(package_path).unwrap());
+    let report = runner.run_probe_with_agent(&mut loaded, &probe_lesson);
+
+    assert_eq!(report.holdout_attempts[0].response, "ClassifyRedCircle");
+    assert_eq!(loaded.memory_rows(), 1);
+}
+
+#[test]
 fn learning_session_probe_does_not_write_memory() {
     let train_lesson = shape_lesson("lesson-train", TeacherMode::FeedbackOnly);
     let probe_lesson = shape_lesson("lesson-probe", TeacherMode::TeacherOff);
@@ -284,7 +305,7 @@ fn learning_session_probe_does_not_write_memory() {
 
 #[test]
 fn learning_session_persists_and_reloads_skill_package() {
-    let package_path = "target/test-session-skill-package.json";
+    let package_path = "target/test-session-skill-package.apbin";
     let train_lesson = shape_lesson("lesson-train", TeacherMode::FeedbackOnly);
     let probe_lesson = shape_lesson("lesson-probe", TeacherMode::TeacherOff);
     let mut session = LearningSession::new("agent");

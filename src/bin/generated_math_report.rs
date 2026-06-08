@@ -10,7 +10,7 @@ use artificial_psyarch::workspace::{WorkspacePaths, ensure_parent};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let paths = WorkspacePaths::from_env();
     let report_path = paths.report("learning", "generated_math_training_report.md");
-    let skill_path = paths.external_skill("generated-math-report-skill.json");
+    let skill_path = paths.external_skill("generated-math-report-skill.apbin");
     let report = run_report(&skill_path)?;
     ensure_parent(&report_path)?;
     fs::write(&report_path, report)?;
