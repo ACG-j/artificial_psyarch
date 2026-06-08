@@ -15,7 +15,7 @@ cargo run --bin ap_learn -- \
 
 ```text
 .ap/exports/bundles/ap-learning-bundle.json
-.ap/skills/external/generated_math-current.json
+.ap/skills/external/generated_math-current.apbin
 ```
 
 加载技能包后 probe：
@@ -24,7 +24,7 @@ cargo run --bin ap_learn -- \
 cargo run --bin ap_learn -- \
   --input examples/ap_learn_basic_math_probe.json \
   --domain generated_math \
-  --agent-in .ap/skills/external/generated_math-current.json \
+  --agent-in .ap/skills/external/generated_math-current.apbin \
   --mode probe
 ```
 

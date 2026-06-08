@@ -27,6 +27,8 @@
 
 需要 Rust 工具链，项目使用 edition 2024。
 
+完整使用说明看 [docs/user_guide.md](docs/user_guide.md)。里面分了普通用户部分和外部 AI/agent 训练部分。
+
 ```bash
 cargo run
 ```
@@ -89,7 +91,7 @@ cargo run --bin ap_learn -- \
   --mode learn
 ```
 
-默认会写到 `.ap/exports/bundles/ap-learning-bundle.json`，并把 skill 保存到 `.ap/skills/external/demo-current.json`。
+默认会写到 `.ap/exports/bundles/ap-learning-bundle.json`，并把 skill 保存到 `.ap/skills/external/demo-current.apbin`。
 
 之后可以加载同一个技能包做 probe：
 
@@ -97,7 +99,7 @@ cargo run --bin ap_learn -- \
 cargo run --bin ap_learn -- \
   --input probe.json \
   --domain demo \
-  --agent-in .ap/skills/external/demo-current.json \
+  --agent-in .ap/skills/external/demo-current.apbin \
   --mode probe
 ```
 
