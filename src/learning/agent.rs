@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::core::ap::{Feedback, MemoryEvent, MemoryStore, TeacherMode};
 use crate::learning::math::ArithmeticSkill;
 use crate::learning::model::{ArtifactKind, ArtifactRef, Lesson, LessonTask, MaterialStimulus};
+use crate::learning::scaffold::EducationIntervention;
 
 #[derive(Debug, Clone)]
 pub struct LearnableAgent {
@@ -42,6 +43,16 @@ impl LearnableAgent {
             None if mode.exploration_enabled() => self.explore_action(task),
             None => self.recall_action(task),
         }
+    }
+
+    pub fn respond_with_intervention(
+        &mut self,
+        task: &LessonTask,
+        mode: TeacherMode,
+        intervention: &EducationIntervention,
+    ) -> String {
+        self.biased_action(intervention)
+            .unwrap_or_else(|| self.respond_without_answer_visibility(task, mode))
     }
 
     pub fn learn_from_feedback(
@@ -107,6 +118,20 @@ impl LearnableAgent {
             .map(|ids| self.best_action(task, ids))
             .or_else(|| self.arithmetic_answer(task))
             .unwrap_or_else(|| fallback_response(&task.stimulus).to_owned())
+    }
+
+    fn respond_without_answer_visibility(&self, task: &LessonTask, mode: TeacherMode) -> String {
+        if mode.exploration_enabled() {
+            self.explore_action(task)
+        } else {
+            self.recall_action(task)
+        }
+    }
+
+    fn biased_action(&mut self, intervention: &EducationIntervention) -> Option<String> {
+        let action = strongest_action_bias(intervention)?;
+        self.intern_action(action);
+        Some(action.to_owned())
     }
 
     fn arithmetic_answer(&self, task: &LessonTask) -> Option<String> {
@@ -223,6 +248,14 @@ fn expected_action(task: &LessonTask) -> Option<&str> {
     task.expected_action.as_deref()
 }
 
+fn strongest_action_bias(intervention: &EducationIntervention) -> Option<&str> {
+    intervention
+        .action_biases
+        .iter()
+        .max_by(|left, right| left.strength.total_cmp(&right.strength))
+        .map(|bias| bias.action.as_str())
+}
+
 fn fallback_response(stimulus: &MaterialStimulus) -> &'static str {
     match stimulus_kind(stimulus) {
         StimulusKind::Text => "ObserveText",
@@ -337,5 +370,20 @@ mod tests {
         );
 
         assert_eq!(agent.memory_rows(), 0);
+    }
+
+    #[test]
+    fn teacher_off_intervention_without_bias_does_not_reveal_expected_action() {
+        let task = LessonTask::new("shape-0", MaterialStimulus::Text("red circle".to_owned()))
+            .with_expected_action("ClassifyRedCircle");
+        let mut agent = LearnableAgent::new("test");
+
+        let response = agent.respond_with_intervention(
+            &task,
+            TeacherMode::TeacherOff,
+            &EducationIntervention::empty(),
+        );
+
+        assert_eq!(response, "ObserveText");
     }
 }

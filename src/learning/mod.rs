@@ -5,6 +5,7 @@ pub mod math_curriculum;
 pub mod model;
 pub mod protocol;
 pub mod runner;
+pub mod scaffold;
 pub mod session;
 
 pub use agent::{LearnableAgent, LearnedSkillPackage};
@@ -27,4 +28,8 @@ pub use protocol::{
     PlannedLesson, ToolTranslationPlan, ToolTranslationRequest,
 };
 pub use runner::{LessonRunReport, LessonRunner};
+pub use scaffold::{
+    ActionBias, EducationIntervention, ScaffoldAttempt, ScaffoldFeedback, ScaffoldPhase,
+    ScaffoldPhaseId, ScaffoldPhaseReport, ScaffoldRunReport, ScaffoldRunner, TeacherSignalPolicy,
+};
 pub use session::{LearningSession, lesson_task_response, reserved_media_artifacts};
