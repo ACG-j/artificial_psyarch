@@ -1,3 +1,4 @@
+use crate::learning::is_arithmetic_expression;
 use crate::learning::{
     AgentLearningRequest, ArtifactRef, LessonRunReport, LlmBridge, PlannedLesson,
 };
@@ -5,6 +6,27 @@ use crate::learning::{
 use super::app::AppState;
 
 impl AppState {
+    pub(super) fn answer_submitted_text(&mut self, question: String) {
+        if is_arithmetic_expression(&question) {
+            self.answer_math_expression(question);
+        } else {
+            self.answer_chat_message(question);
+        }
+    }
+
+    fn answer_math_expression(&mut self, question: String) {
+        let report = self.probe_question(&question);
+        let answer = probe_answer(&report);
+        self.chat.push(self.text().user_message(&question));
+        self.chat
+            .push(self.text().ap_message(&math_chat_answer(&answer)));
+        self.trace
+            .push(format!("teacher-off math probe raw response={answer}"));
+        self.trace
+            .push("math expression routed before language dialog".to_owned());
+        self.sync_learning_outputs(std::slice::from_ref(&report));
+    }
+
     pub(super) fn answer_chat_message(&mut self, question: String) {
         let understanding = self.language_dialog.understand(&question);
         let policy = self
@@ -66,6 +88,19 @@ pub(super) fn probe_answer(report: &LessonRunReport) -> String {
         .first()
         .map(|attempt| attempt.response.clone())
         .unwrap_or_else(|| "NoAnswer".to_owned())
+}
+
+fn math_chat_answer(answer: &str) -> String {
+    if is_probe_miss(answer) {
+        "当前数学 skill 还没有命中这个表达式；请先训练对应运算，或运行 /math-report 检查训练状态。"
+            .to_owned()
+    } else {
+        answer.to_owned()
+    }
+}
+
+fn is_probe_miss(answer: &str) -> bool {
+    matches!(answer, "ObserveText" | "NoAnswer")
 }
 
 pub(super) fn report_artifacts(reports: &[LessonRunReport]) -> Vec<ArtifactRef> {

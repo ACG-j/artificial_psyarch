@@ -12,6 +12,7 @@ pub use io::{
     LearningIoError, read_learning_request, read_learning_request_text, read_skill_package,
     read_stdin, write_lesson_bundle, write_skill_package, write_stdout,
 };
+pub use math::is_arithmetic_expression;
 pub use math_curriculum::{
     MathDifficulty, expression_probe_lesson, generated_generalization_probe, generated_math_lesson,
     generated_math_lesson_for_level, no_division_math_lesson, probe_answers, probe_lesson,

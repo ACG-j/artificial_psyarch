@@ -207,7 +207,7 @@ impl AppState {
         }
         match learn_command_goal(&text) {
             Some(goal) => self.queue_user_lesson_goal(goal),
-            None => self.answer_chat_message(text),
+            None => self.answer_submitted_text(text),
         }
     }
 
@@ -432,6 +432,53 @@ mod tests {
         assert!(!app.chat.iter().any(|line| line.contains("policy=")));
         assert!(!app.chat.iter().any(|line| line.contains("你好，我在")));
         assert!(app.chat.iter().any(|line| line.contains("继续说")));
+    }
+
+    #[test]
+    fn untrained_math_expression_does_not_fall_through_to_chat_surface() {
+        let mut app = AppState::new();
+        app.learning = LearningSession::new("empty-math-route-test");
+
+        app.input.insert_str("1+1");
+        app.submit_input();
+
+        assert!(
+            app.chat
+                .iter()
+                .any(|line| line.contains("数学 skill 还没有命中"))
+        );
+        assert!(!app.chat.iter().any(|line| line.contains("可执行的下一步")));
+        assert!(
+            app.trace
+                .iter()
+                .any(|line| line.contains("math expression routed"))
+        );
+    }
+
+    #[test]
+    fn trained_math_expression_uses_teacher_off_math_answer() {
+        let mut app = AppState::new();
+        app.learning = LearningSession::new("trained-math-route-test");
+        let lesson = LearningInput::new(
+            LearningSource::User,
+            LearningMaterial::TaskSet(vec![
+                crate::learning::LessonTask::new(
+                    "add-0",
+                    crate::learning::MaterialStimulus::Text("1 + 1".to_owned()),
+                )
+                .with_expected_action("2"),
+            ]),
+            "learn add",
+            TeacherMode::FeedbackOnly,
+            FeedbackPolicy::AutomaticExaminer,
+        )
+        .into_lesson("math-add");
+
+        app.learning.run_lessons(&[lesson]);
+        app.input.insert_str("1+1");
+        app.submit_input();
+
+        assert!(app.chat.iter().any(|line| line == "AP: 2"));
     }
 
     #[test]

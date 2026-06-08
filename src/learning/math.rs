@@ -7,6 +7,11 @@ pub fn evaluate_arithmetic_expression(text: &str) -> Option<i16> {
     parser::ArithmeticExpression::parse(text)?.evaluate_builtin()
 }
 
+pub fn is_arithmetic_expression(text: &str) -> bool {
+    parser::ArithmeticExpression::parse(text).is_some()
+        && text.chars().any(|ch| matches!(ch, '+' | '-' | '*' | '/'))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -107,5 +112,13 @@ mod tests {
     #[test]
     fn evaluates_parenthesized_expression() {
         assert_eq!(evaluate_arithmetic_expression("(2 + 3) * 4"), Some(20));
+    }
+
+    #[test]
+    fn detects_expression_for_routing_without_answering_plain_numbers() {
+        assert!(is_arithmetic_expression("1 + 1"));
+        assert!(is_arithmetic_expression("1*1"));
+        assert!(!is_arithmetic_expression("11"));
+        assert!(!is_arithmetic_expression("你是谁"));
     }
 }
