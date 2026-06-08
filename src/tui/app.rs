@@ -401,6 +401,17 @@ mod tests {
                 .iter()
                 .any(|line| line.contains("frame:request/service/help"))
         );
+        assert!(
+            app.chat
+                .iter()
+                .any(|line| line.contains("grounded=dialog:serve-request"))
+        );
+        assert!(!app.chat.iter().any(|line| line.contains("ObserveText")));
+        assert!(
+            app.trace
+                .iter()
+                .any(|line| line.contains("teacher-off probe raw response=ObserveText"))
+        );
     }
 
     #[test]

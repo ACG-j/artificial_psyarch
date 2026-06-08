@@ -1,3 +1,4 @@
+use crate::language_core::DialogUnderstanding;
 use crate::learning::{
     AgentLearningRequest, ArtifactRef, LessonRunReport, LlmBridge, PlannedLesson,
 };
@@ -12,9 +13,11 @@ impl AppState {
         self.chat.push(self.text().user_message(&question));
         self.chat.push(
             self.text()
-                .ap_message(&grounded_chat_answer(&understanding, &answer)),
+                .ap_message(&grounded_chat_answer(&understanding)),
         );
         self.trace.push(understanding.trace_line());
+        self.trace
+            .push(format!("teacher-off probe raw response={answer}"));
         self.trace.push(format!(
             "language grounding rows={}",
             self.language_dialog.learned_rows()
@@ -53,13 +56,12 @@ pub(super) fn probe_answer(report: &LessonRunReport) -> String {
         .unwrap_or_else(|| "NoAnswer".to_owned())
 }
 
-pub(super) fn grounded_chat_answer(
-    understanding: &crate::language_core::DialogUnderstanding,
-    answer: &str,
-) -> String {
+pub(super) fn grounded_chat_answer(understanding: &DialogUnderstanding) -> String {
     format!(
-        "{} | frame={} | {}",
-        answer, understanding.frame_label, understanding.response_hint
+        "grounded={} | frame={} | {}",
+        understanding.act.label(),
+        understanding.frame_label,
+        understanding.response_hint
     )
 }
 
