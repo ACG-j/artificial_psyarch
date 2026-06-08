@@ -111,6 +111,12 @@ fn render_state(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
             "课程报告",
             app.reports.len(),
         )),
+        Line::from(label_value(
+            app,
+            "background jobs",
+            "后台任务",
+            app.busy_jobs,
+        )),
         Line::from(format!(
             "{}: {}",
             label(app, "memory rows", "记忆行数"),
@@ -233,6 +239,7 @@ fn render_status(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
             app.text().pane_title(app.focus),
             app.queue.len(),
             app.artifacts.len(),
+            app.busy_jobs,
             app.workspace.root().display(),
             app.skill_path.display(),
         ),

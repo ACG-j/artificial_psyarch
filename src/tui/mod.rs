@@ -7,6 +7,7 @@ pub mod panel_text;
 pub mod render;
 pub mod runtime_bridge;
 pub mod text;
+pub mod worker;
 
 use std::time::Duration;
 
@@ -44,6 +45,7 @@ fn run_frame(
     terminal: &mut Terminal<TermwizBackend>,
     app: &mut AppState,
 ) -> Result<bool, Box<dyn std::error::Error>> {
+    app.poll_worker();
     draw_current_frame(terminal, app)?;
     let Some(input) = poll_input(terminal)? else {
         return Ok(false);

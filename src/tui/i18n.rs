@@ -112,18 +112,19 @@ impl UiText {
         focus: &str,
         lessons: usize,
         artifacts: usize,
+        busy_jobs: usize,
         workspace: impl std::fmt::Display,
         skill: impl std::fmt::Display,
     ) -> String {
         match self.language {
             UiLanguage::Zh => {
                 format!(
-                    "termwiz | {focus} | 课程={lessons} | 产物={artifacts} | 工作区={workspace} | skill={skill}"
+                    "termwiz | {focus} | 课程={lessons} | 产物={artifacts} | 后台={busy_jobs} | 工作区={workspace} | skill={skill}"
                 )
             }
             UiLanguage::En => {
                 format!(
-                    "termwiz | {focus} | lessons={lessons} | artifacts={artifacts} | workspace={workspace} | skill={skill}"
+                    "termwiz | {focus} | lessons={lessons} | artifacts={artifacts} | jobs={busy_jobs} | workspace={workspace} | skill={skill}"
                 )
             }
         }

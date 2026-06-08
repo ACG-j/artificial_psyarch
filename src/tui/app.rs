@@ -1,5 +1,6 @@
 use crate::ap::TeacherMode;
-use crate::experiments::local_runner::{ExperimentRunConfig, run_all_experiment_records};
+use crate::experiments::local_runner::ExperimentRunConfig;
+use crate::experiments::records::ExperimentRecords;
 use crate::gl::{GlExecutionResult, GlOrchestrator, GlPlan, GlRequest, GlRequestKind};
 use crate::learning::{
     AgentLearningRequest, ArtifactRef, FeedbackPolicy, LearningInput, LearningMaterial,
@@ -16,6 +17,10 @@ use super::i18n::{UiLanguage, UiText};
 use super::input::{AppCommand, InputFilter};
 use super::learning_commands;
 use super::runtime_bridge::{apply_text_command_line, default_runtime_actions};
+use super::worker::{
+    MathReportJob, MathReportResult, QueuedLessonsJob, QueuedLessonsResult, TuiWorker, WorkerEvent,
+    WorkerRequest,
+};
 
 type AppAction = fn(&mut AppState);
 type CursorAction = fn(&mut TextInput, usize);
@@ -37,7 +42,7 @@ const APP_ACTIONS: [(AppCommand, AppAction); 4] = [
     (AppCommand::RunLocalRecords, AppState::run_local_records),
 ];
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct AppState {
     pub focus: FocusPane,
     pub input: TextInput,
@@ -57,6 +62,8 @@ pub struct AppState {
     pub workspace: WorkspacePaths,
     pub skill_path: PathBuf,
     pub should_quit: bool,
+    pub busy_jobs: usize,
+    worker: TuiWorker,
 }
 
 impl AppState {
@@ -85,6 +92,14 @@ impl AppState {
             workspace,
             skill_path,
             should_quit: false,
+            busy_jobs: 0,
+            worker: TuiWorker::start(),
+        }
+    }
+
+    pub fn poll_worker(&mut self) {
+        for event in self.worker.drain_events() {
+            self.handle_worker_event(event);
         }
     }
 
@@ -303,7 +318,9 @@ impl AppState {
     }
 
     pub fn run_math_report_command(&mut self) {
-        learning_commands::run_math_report(self);
+        self.submit_worker_job(WorkerRequest::RunMathReport(MathReportJob {
+            learning: self.learning.clone(),
+        }));
     }
 
     pub fn push_learning_status(&mut self) {
@@ -311,11 +328,32 @@ impl AppState {
     }
 
     fn run_queued_lessons(&mut self) {
-        let reports = self.learning.run_lessons(&self.queue);
+        if self.queue.is_empty() {
+            self.trace.push("no queued lesson to run".to_owned());
+            return;
+        }
+        self.submit_worker_job(WorkerRequest::RunQueuedLessons(QueuedLessonsJob {
+            learning: self.learning.clone(),
+            lessons: self.queue.clone(),
+        }));
+    }
+
+    pub(super) fn finish_queued_lessons(&mut self, result: QueuedLessonsResult) {
+        self.learning = result.learning;
         self.chat
-            .push(format!("ran {} queued lesson(s)", reports.len()));
-        self.sync_learning_outputs(&reports);
-        self.save_learning_session(&reports);
+            .push(format!("ran {} queued lesson(s)", result.reports.len()));
+        self.sync_learning_outputs(&result.reports);
+        self.save_learning_session(&result.reports);
+    }
+
+    pub(super) fn finish_math_report(&mut self, result: MathReportResult) {
+        self.learning = result.learning;
+        learning_commands::push_math_summary(self, &result.train_reports[0], &result.probe_report);
+        self.trace
+            .push(format!("math generalization answers: {:?}", result.answers));
+        self.sync_learning_outputs(&result.train_reports);
+        self.sync_learning_outputs(std::slice::from_ref(&result.probe_report));
+        self.save_learning_session(&result.train_reports);
     }
 
     fn probe_input(&mut self) {
@@ -399,7 +437,12 @@ impl AppState {
     }
 
     fn run_local_records(&mut self) {
-        let records = run_all_experiment_records(ExperimentRunConfig { train_repeats: 8 });
+        self.submit_worker_job(WorkerRequest::RunLocalRecords(ExperimentRunConfig {
+            train_repeats: 8,
+        }));
+    }
+
+    pub(super) fn finish_local_records(&mut self, records: ExperimentRecords) {
         self.summary = format!(
             "{} experiments, {} events, holdouts_passed={}, validation_errors={}",
             records.summary.experiment_count,
@@ -409,6 +452,22 @@ impl AppState {
         );
         self.chat.push("local AP-Core records refreshed".to_owned());
         self.trace.push(self.summary.clone());
+    }
+
+    fn submit_worker_job(&mut self, request: WorkerRequest) {
+        match self.worker.submit(request) {
+            Ok(()) => {
+                self.busy_jobs += 1;
+                self.trace
+                    .push(format!("queued background job; pending={}", self.busy_jobs));
+            }
+            Err(error) => self.trace.push(format!("background job failed: {error}")),
+        }
+    }
+
+    fn handle_worker_event(&mut self, event: WorkerEvent) {
+        self.busy_jobs = self.busy_jobs.saturating_sub(1);
+        event.apply_to(self);
     }
 }
 
@@ -588,6 +647,7 @@ mod tests {
         let mut app = AppState::new();
 
         app.run_math_report_command();
+        wait_for_worker(&mut app);
 
         assert!(app.reports.len() >= 2);
         assert!(
@@ -623,5 +683,16 @@ mod tests {
             app.skill_path,
             std::path::PathBuf::from(".ap/skills/interactive/current.apbin")
         );
+    }
+
+    fn wait_for_worker(app: &mut AppState) {
+        for _ in 0..100 {
+            app.poll_worker();
+            if app.busy_jobs == 0 {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        panic!("worker job timed out");
     }
 }
