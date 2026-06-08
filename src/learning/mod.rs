@@ -10,8 +10,9 @@ pub mod session;
 
 pub use agent::{LearnableAgent, LearnedSkillPackage};
 pub use io::{
-    LearningIoError, read_learning_request, read_learning_request_text, read_skill_package,
-    read_stdin, write_lesson_bundle, write_skill_package, write_stdout,
+    LearningIoError, read_learning_request, read_learning_request_text, read_scaffold_spec,
+    read_scaffold_spec_text, read_skill_package, read_stdin, write_lesson_bundle,
+    write_scaffold_bundle, write_skill_package, write_stdout,
 };
 pub use math::is_arithmetic_expression;
 pub use math_curriculum::{
@@ -30,8 +31,9 @@ pub use protocol::{
 pub use runner::{LessonRunReport, LessonRunner};
 pub use scaffold::{
     ActionBias, EducationIntervention, MasteryPolicy, ScaffoldAttempt, ScaffoldBuildingBlock,
-    ScaffoldFeedback, ScaffoldPhase, ScaffoldPhaseId, ScaffoldPhaseReport, ScaffoldRunReport,
-    ScaffoldRunner, ScaffoldStep, SkillProtocolState, SkillScaffoldController, SkillScaffoldSpec,
-    StepActionBias, StepFeedback, TeacherSignalPolicy,
+    ScaffoldFeedback, ScaffoldMasterySummary, ScaffoldPhase, ScaffoldPhaseId, ScaffoldPhaseReport,
+    ScaffoldRunReport, ScaffoldRunner, ScaffoldSpecRunBundle, ScaffoldSpecRunner, ScaffoldStep,
+    SkillProtocolState, SkillScaffoldController, SkillScaffoldSpec, StepActionBias, StepFeedback,
+    TeacherSignalPolicy,
 };
 pub use session::{LearningSession, lesson_task_response, reserved_media_artifacts};

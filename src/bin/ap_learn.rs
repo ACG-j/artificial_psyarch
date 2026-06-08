@@ -1,7 +1,7 @@
 use artificial_psyarch::learning::{
-    LearnableAgent, LessonRunner, LlmBridge, PlannedLesson, read_learning_request,
-    read_learning_request_text, read_skill_package, read_stdin, write_lesson_bundle,
-    write_skill_package, write_stdout,
+    LearnableAgent, LessonRunner, LlmBridge, PlannedLesson, ScaffoldSpecRunner,
+    read_learning_request_text, read_scaffold_spec_text, read_skill_package, read_stdin,
+    write_lesson_bundle, write_scaffold_bundle, write_skill_package, write_stdout,
 };
 use artificial_psyarch::workspace::{WorkspacePaths, path_string};
 
@@ -34,8 +34,7 @@ fn run_cli() -> Result<String, Box<dyn std::error::Error>> {
 
 fn run_with_args(args: LearnArgs) -> Result<String, Box<dyn std::error::Error>> {
     let mut agent = args.load_agent()?;
-    let request = args.read_request()?;
-    let bundle = args.run_request(&mut agent, request);
+    let bundle = args.run_input(&mut agent)?;
     args.write_outputs(&agent, &bundle)?;
     Ok(args.output)
 }
@@ -48,6 +47,7 @@ struct LearnArgs {
     agent_in: Option<String>,
     agent_out: Option<String>,
     mode: LearnMode,
+    input_kind: InputKind,
 }
 
 impl LearnArgs {
@@ -64,17 +64,22 @@ impl LearnArgs {
         }
     }
 
-    fn read_request(
+    fn read_request_text(&self) -> Result<String, artificial_psyarch::learning::LearningIoError> {
+        if self.input == STDIO_PATH {
+            read_stdin()
+        } else {
+            Ok(std::fs::read_to_string(&self.input)?)
+        }
+    }
+
+    fn read_request_from_text(
         &self,
+        text: &str,
     ) -> Result<
         artificial_psyarch::learning::AgentLearningRequest,
         artificial_psyarch::learning::LearningIoError,
     > {
-        if self.input == STDIO_PATH {
-            read_learning_request_text(&read_stdin()?)
-        } else {
-            read_learning_request(&self.input)
-        }
+        read_learning_request_text(text)
     }
 
     fn run_lesson(
@@ -83,6 +88,14 @@ impl LearnArgs {
         lesson: &artificial_psyarch::learning::Lesson,
     ) -> artificial_psyarch::learning::LessonRunReport {
         self.mode.run(agent, lesson, &self.domain)
+    }
+
+    fn run_input(
+        &self,
+        agent: &mut LearnableAgent,
+    ) -> Result<LearnOutput, artificial_psyarch::learning::LearningIoError> {
+        let text = self.read_request_text()?;
+        self.input_kind.run(self, agent, &text)
     }
 
     fn run_request(
@@ -95,17 +108,33 @@ impl LearnArgs {
         LearnBundle { response, report }
     }
 
+    fn run_request_input(
+        &self,
+        agent: &mut LearnableAgent,
+        text: &str,
+    ) -> Result<LearnOutput, artificial_psyarch::learning::LearningIoError> {
+        let request = self.read_request_from_text(text)?;
+        Ok(LearnOutput::Lesson(self.run_request(agent, request)))
+    }
+
+    fn run_scaffold_input(
+        &self,
+        agent: &mut LearnableAgent,
+        text: &str,
+    ) -> Result<LearnOutput, artificial_psyarch::learning::LearningIoError> {
+        let spec = read_scaffold_spec_text(text)?;
+        Ok(LearnOutput::Scaffold(
+            ScaffoldSpecRunner::new(&self.domain).run(agent, &spec),
+        ))
+    }
+
     fn write_outputs(
         &self,
         agent: &LearnableAgent,
-        bundle: &LearnBundle,
+        output: &LearnOutput,
     ) -> Result<(), artificial_psyarch::learning::LearningIoError> {
-        self.save_agent(agent, &bundle.response.lesson.lesson_id)?;
-        if self.output == STDIO_PATH {
-            write_stdout(bundle)
-        } else {
-            write_lesson_bundle(&self.output, bundle)
-        }
+        self.save_agent(agent, output.lesson_id())?;
+        output.write(&self.output)
     }
 
     fn save_agent(
@@ -114,10 +143,11 @@ impl LearnArgs {
         lesson_id: &str,
     ) -> Result<(), artificial_psyarch::learning::LearningIoError> {
         match &self.agent_out {
-            Some(path) => {
+            Some(path) if path != STDIO_PATH => {
                 write_skill_package(path, &agent.export_skill_package("ap-learn", lesson_id))
             }
             None => Ok(()),
+            Some(_) => Ok(()),
         }
     }
 }
@@ -141,6 +171,7 @@ struct LearnArgBuilder {
     agent_in: Option<String>,
     agent_out: Option<String>,
     mode: Option<LearnMode>,
+    input_kind: Option<InputKind>,
 }
 
 impl LearnArgBuilder {
@@ -159,6 +190,7 @@ impl LearnArgBuilder {
                     .then(|| path_string(&paths.external_skill(&format!("{domain}-current.apbin"))))
             }),
             mode: self.mode.unwrap_or_default(),
+            input_kind: self.input_kind.unwrap_or_default(),
         })
     }
 }
@@ -168,6 +200,35 @@ enum LearnMode {
     #[default]
     Learn,
     Probe,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum InputKind {
+    #[default]
+    Request,
+    Scaffold,
+}
+
+impl InputKind {
+    fn parse(value: String) -> Result<Self, LearnArgError> {
+        match value.as_str() {
+            "request" => Ok(Self::Request),
+            "scaffold" => Ok(Self::Scaffold),
+            _ => Err(LearnArgError::InvalidValue("--input-kind", value)),
+        }
+    }
+
+    fn run(
+        self,
+        args: &LearnArgs,
+        agent: &mut LearnableAgent,
+        text: &str,
+    ) -> Result<LearnOutput, artificial_psyarch::learning::LearningIoError> {
+        match self {
+            Self::Request => args.run_request_input(agent, text),
+            Self::Scaffold => args.run_scaffold_input(agent, text),
+        }
+    }
 }
 
 impl LearnMode {
@@ -256,13 +317,22 @@ fn set_mode(builder: &mut LearnArgBuilder, value: Option<String>) -> Result<(), 
     Ok(())
 }
 
-const CLI_FLAGS: [(&str, FlagSetter); 6] = [
+fn set_input_kind(
+    builder: &mut LearnArgBuilder,
+    value: Option<String>,
+) -> Result<(), LearnArgError> {
+    builder.input_kind = Some(InputKind::parse(required_value(value, "--input-kind")?)?);
+    Ok(())
+}
+
+const CLI_FLAGS: [(&str, FlagSetter); 7] = [
     ("--input", set_input),
     ("--output", set_output),
     ("--domain", set_domain),
     ("--agent-in", set_agent_in),
     ("--agent-out", set_agent_out),
     ("--mode", set_mode),
+    ("--input-kind", set_input_kind),
 ];
 
 fn required_value(value: Option<String>, key: &'static str) -> Result<String, LearnArgError> {
@@ -287,7 +357,7 @@ impl std::fmt::Display for LearnArgError {
 impl std::error::Error for LearnArgError {}
 
 fn usage() -> &'static str {
-    "usage: ap_learn --input request.json|- [--output bundle.json|-] [--domain name] [--agent-in skill.json|skill.apbin] [--agent-out skill.json|skill.apbin] [--mode learn|probe]"
+    "usage: ap_learn --input request.json|- [--input-kind request|scaffold] [--output bundle.json|-] [--domain name] [--agent-in skill.json|skill.apbin] [--agent-out skill.json|skill.apbin] [--mode learn|probe]"
 }
 
 impl LearnArgError {
@@ -350,4 +420,28 @@ fn unknown_error(error: &LearnArgError) -> Option<String> {
 struct LearnBundle {
     response: artificial_psyarch::learning::AgentLearningResponse,
     report: artificial_psyarch::learning::LessonRunReport,
+}
+
+#[derive(serde::Serialize)]
+#[serde(tag = "kind", content = "data")]
+enum LearnOutput {
+    Lesson(LearnBundle),
+    Scaffold(artificial_psyarch::learning::ScaffoldSpecRunBundle),
+}
+
+impl LearnOutput {
+    fn lesson_id(&self) -> &str {
+        match self {
+            Self::Lesson(bundle) => &bundle.response.lesson.lesson_id,
+            Self::Scaffold(bundle) => &bundle.spec.skill_id,
+        }
+    }
+
+    fn write(&self, path: &str) -> Result<(), artificial_psyarch::learning::LearningIoError> {
+        match (path, self) {
+            (STDIO_PATH, output) => write_stdout(output),
+            (_, Self::Lesson(bundle)) => write_lesson_bundle(path, bundle),
+            (_, Self::Scaffold(bundle)) => write_scaffold_bundle(path, bundle),
+        }
+    }
 }

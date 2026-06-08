@@ -4,6 +4,7 @@ use crate::learning::io::{LearningIoError, read_skill_package, write_skill_packa
 use crate::learning::model::{ArtifactKind, ArtifactRef, Lesson, LessonTask};
 use crate::learning::protocol::{AgentMessage, LearningIntent};
 use crate::learning::runner::{LessonRunReport, LessonRunner};
+use crate::learning::scaffold::{ScaffoldSpecRunBundle, ScaffoldSpecRunner, SkillScaffoldSpec};
 use std::path::Path;
 
 #[derive(Debug, Clone)]
@@ -81,6 +82,10 @@ impl LearningSession {
         let report = runner.run_probe_with_agent(&mut self.agent, lesson);
         self.record_reports(std::slice::from_ref(&report));
         report
+    }
+
+    pub fn run_scaffold_spec(&mut self, spec: &SkillScaffoldSpec) -> ScaffoldSpecRunBundle {
+        ScaffoldSpecRunner::new(self.domain.clone()).run(&mut self.agent, spec)
     }
 
     pub fn reply_to_lesson(&mut self, lesson: &Lesson, intent: LearningIntent) -> AgentMessage {

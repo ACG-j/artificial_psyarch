@@ -4,8 +4,9 @@ use std::thread;
 use crate::experiments::local_runner::{ExperimentRunConfig, run_all_experiment_records};
 use crate::experiments::records::ExperimentRecords;
 use crate::learning::{
-    LearningSession, Lesson, LessonRunReport, MathDifficulty, generated_generalization_probe,
-    generated_math_lesson_for_level, probe_answers,
+    LearningSession, Lesson, LessonRunReport, MathDifficulty, ScaffoldSpecRunBundle,
+    SkillScaffoldSpec, generated_generalization_probe, generated_math_lesson_for_level,
+    probe_answers,
 };
 
 use super::app::AppState;
@@ -62,24 +63,84 @@ pub enum WorkerRequest {
     RunQueuedLessons(QueuedLessonsJob),
     RunMathReport(MathReportJob),
     RunLocalRecords(ExperimentRunConfig),
+    RunScaffoldSpec(Box<ScaffoldSpecJob>),
 }
 
 #[derive(Debug)]
 pub enum WorkerEvent {
-    QueuedLessonsFinished(QueuedLessonsResult),
+    QueuedLessonsFinished(Box<QueuedLessonsResult>),
     MathReportFinished(Box<MathReportResult>),
     LocalRecordsFinished(Box<ExperimentRecords>),
+    ScaffoldSpecFinished(Box<ScaffoldSpecResult>),
     Stopped,
 }
 
 impl WorkerEvent {
     pub fn apply_to(self, app: &mut AppState) {
+        let event = pass_if_unhandled(self, app, Self::apply_stopped);
+        let event = pass_if_unhandled(event, app, Self::apply_queued_lessons);
+        let event = pass_if_unhandled(event, app, Self::apply_math_report);
+        let event = pass_if_unhandled(event, app, Self::apply_local_records);
+        event.apply_scaffold_spec(app);
+    }
+
+    fn apply_stopped(self, app: &mut AppState) -> Result<(), Self> {
         match self {
-            Self::QueuedLessonsFinished(result) => app.finish_queued_lessons(result),
-            Self::MathReportFinished(result) => app.finish_math_report(*result),
-            Self::LocalRecordsFinished(records) => app.finish_local_records(*records),
-            Self::Stopped => app.trace.push("background worker stopped".to_owned()),
+            Self::Stopped => {
+                app.trace.push("background worker stopped".to_owned());
+                Ok(())
+            }
+            event => Err(event),
         }
+    }
+
+    fn apply_queued_lessons(self, app: &mut AppState) -> Result<(), Self> {
+        match self {
+            Self::QueuedLessonsFinished(result) => {
+                app.finish_queued_lessons(*result);
+                Ok(())
+            }
+            event => Err(event),
+        }
+    }
+
+    fn apply_math_report(self, app: &mut AppState) -> Result<(), Self> {
+        match self {
+            Self::MathReportFinished(result) => {
+                app.finish_math_report(*result);
+                Ok(())
+            }
+            event => Err(event),
+        }
+    }
+
+    fn apply_local_records(self, app: &mut AppState) -> Result<(), Self> {
+        match self {
+            Self::LocalRecordsFinished(records) => {
+                app.finish_local_records(*records);
+                Ok(())
+            }
+            event => Err(event),
+        }
+    }
+
+    fn apply_scaffold_spec(self, app: &mut AppState) {
+        if let Self::ScaffoldSpecFinished(result) = self {
+            app.finish_scaffold_spec(*result);
+        }
+    }
+}
+
+type EventApplicator = fn(WorkerEvent, &mut AppState) -> Result<(), WorkerEvent>;
+
+fn pass_if_unhandled(
+    event: WorkerEvent,
+    app: &mut AppState,
+    apply: EventApplicator,
+) -> WorkerEvent {
+    match apply(event, app) {
+        Ok(()) => WorkerEvent::Stopped,
+        Err(event) => event,
     }
 }
 
@@ -108,6 +169,18 @@ pub struct MathReportResult {
     pub answers: Vec<String>,
 }
 
+#[derive(Debug, Clone)]
+pub struct ScaffoldSpecJob {
+    pub learning: LearningSession,
+    pub spec: SkillScaffoldSpec,
+}
+
+#[derive(Debug, Clone)]
+pub struct ScaffoldSpecResult {
+    pub learning: LearningSession,
+    pub bundle: ScaffoldSpecRunBundle,
+}
+
 fn worker_loop(rx: Receiver<WorkerRequest>, tx: Sender<WorkerEvent>) {
     for request in rx {
         if tx.send(run_request(request)).is_err() {
@@ -119,13 +192,16 @@ fn worker_loop(rx: Receiver<WorkerRequest>, tx: Sender<WorkerEvent>) {
 fn run_request(request: WorkerRequest) -> WorkerEvent {
     match request {
         WorkerRequest::RunQueuedLessons(job) => {
-            WorkerEvent::QueuedLessonsFinished(run_queued_lessons(job))
+            WorkerEvent::QueuedLessonsFinished(Box::new(run_queued_lessons(job)))
         }
         WorkerRequest::RunMathReport(job) => {
             WorkerEvent::MathReportFinished(Box::new(run_math_report(job)))
         }
         WorkerRequest::RunLocalRecords(config) => {
             WorkerEvent::LocalRecordsFinished(Box::new(run_all_experiment_records(config)))
+        }
+        WorkerRequest::RunScaffoldSpec(job) => {
+            WorkerEvent::ScaffoldSpecFinished(Box::new(run_scaffold_spec(*job)))
         }
     }
 }
@@ -149,6 +225,14 @@ fn run_math_report(mut job: MathReportJob) -> MathReportResult {
         train_reports,
         probe_report,
         answers,
+    }
+}
+
+fn run_scaffold_spec(mut job: ScaffoldSpecJob) -> ScaffoldSpecResult {
+    let bundle = job.learning.run_scaffold_spec(&job.spec);
+    ScaffoldSpecResult {
+        learning: job.learning,
+        bundle,
     }
 }
 

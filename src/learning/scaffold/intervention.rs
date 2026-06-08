@@ -58,6 +58,12 @@ impl EducationIntervention {
     }
 }
 
+impl Default for EducationIntervention {
+    fn default() -> Self {
+        Self::empty()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ActionBias {
     pub action: String,

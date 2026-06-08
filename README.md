@@ -19,6 +19,7 @@
 - 本地实验记录和论文 key suite 输出。
 - TUI 交互入口，支持中英文界面切换、输入过滤、基本训练/探针命令。
 - 外部 agent 可通过 JSON 调用 `ap_learn`。
+- 外部 agent 可提交 scaffold spec，让 AP 按 demonstrate/strong/weak/feedback-only/teacher-off/cold-retest 退火训练。
 - 生成数学训练闭环：能从四则运算样本里学到运算符，并对未见过的新题做有限泛化。
 - 通用语言接地：把文本和语境训练成 `LanguageFrame` / 对话动作，可从 JSONL/JSON 数据导入。
 
@@ -98,6 +99,15 @@ cargo run --bin ap_learn -- \
   --input request.json \
   --domain demo \
   --mode learn
+```
+
+scaffold 课程：
+
+```bash
+cargo run --bin ap_learn -- \
+  --input docs/examples/learning/scaffold-relation-word.json \
+  --input-kind scaffold \
+  --domain relation_words
 ```
 
 默认会写到 `.ap/exports/bundles/ap-learning-bundle.json`，并把 skill 保存到 `.ap/skills/external/demo-current.apbin`。

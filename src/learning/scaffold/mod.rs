@@ -1,4 +1,5 @@
 mod controller;
+mod execution;
 mod intervention;
 mod phase;
 mod report;
@@ -6,6 +7,7 @@ mod runner;
 mod spec;
 
 pub use controller::{SkillProtocolState, SkillScaffoldController};
+pub use execution::{ScaffoldMasterySummary, ScaffoldSpecRunBundle, ScaffoldSpecRunner};
 pub use intervention::{ActionBias, EducationIntervention, ScaffoldFeedback};
 pub use phase::{ScaffoldPhase, ScaffoldPhaseId, TeacherSignalPolicy};
 pub use report::{ScaffoldAttempt, ScaffoldPhaseReport, ScaffoldRunReport};
@@ -134,6 +136,19 @@ mod tests {
         assert!(teacher_off.visible_state_items().next().is_none());
         assert_eq!(teacher_off.action_bias_strength("reread"), 0.0);
         assert_eq!(teacher_off.learner_feedback(), None);
+    }
+
+    #[test]
+    fn scaffold_spec_runner_trains_and_retests_under_teacher_off() {
+        let spec = scaffold_spec_with_step();
+        let mut agent = LearnableAgent::new("scaffold-spec-test");
+
+        let bundle = ScaffoldSpecRunner::new("scaffold-spec-test").run(&mut agent, &spec);
+
+        assert!(bundle.report.teacher_off_clean());
+        assert_eq!(bundle.report.teacher_off_accuracy(), 1.0);
+        assert_eq!(bundle.report.cold_retest_accuracy(), 1.0);
+        assert!(bundle.mastery.success_steps > 0);
     }
 
     fn simple_lesson() -> crate::learning::Lesson {

@@ -5,14 +5,23 @@ use super::phase::{ScaffoldPhase, ScaffoldPhaseId};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SkillScaffoldSpec {
     pub skill_id: String,
+    #[serde(default)]
     pub title: String,
+    #[serde(default)]
     pub goal: String,
+    #[serde(default)]
     pub domain_tags: Vec<String>,
+    #[serde(default)]
     pub building_blocks: Vec<ScaffoldBuildingBlock>,
+    #[serde(default = "ScaffoldPhase::default_path")]
     pub phases: Vec<ScaffoldPhase>,
+    #[serde(default)]
     pub steps: Vec<ScaffoldStep>,
+    #[serde(default)]
     pub mastery: MasteryPolicy,
+    #[serde(default = "default_guardrails")]
     pub guardrails: Vec<String>,
+    #[serde(default)]
     pub notes: Vec<String>,
 }
 
@@ -45,9 +54,13 @@ impl SkillScaffoldSpec {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScaffoldBuildingBlock {
     pub block_id: String,
+    #[serde(default)]
     pub label: String,
+    #[serde(default = "default_modality")]
     pub modality: String,
+    #[serde(default = "default_block_role")]
     pub role: String,
+    #[serde(default)]
     pub notes: Vec<String>,
 }
 
@@ -66,12 +79,19 @@ impl ScaffoldBuildingBlock {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ScaffoldStep {
     pub step_id: String,
+    #[serde(default)]
     pub title: String,
+    #[serde(default)]
     pub scenario_tags: Vec<String>,
+    #[serde(default)]
     pub state_items: Vec<String>,
+    #[serde(default)]
     pub action_biases: Vec<StepActionBias>,
+    #[serde(default)]
     pub feedback: Option<StepFeedback>,
+    #[serde(default)]
     pub expected_evidence: Vec<String>,
+    #[serde(default)]
     pub notes: Vec<String>,
 }
 
@@ -142,4 +162,12 @@ fn default_guardrails() -> Vec<String> {
     .into_iter()
     .map(str::to_owned)
     .collect()
+}
+
+fn default_modality() -> String {
+    "mixed".to_owned()
+}
+
+fn default_block_role() -> String {
+    "building_block".to_owned()
 }

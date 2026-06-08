@@ -1,0 +1,148 @@
+{
+  "skill_id": "skill.relation.left_right",
+  "title": "relation words left and right",
+  "goal": "learn controlled Chinese relation words without teacher-off answer leakage",
+  "domain_tags": [
+    "language",
+    "relation_word",
+    "controlled"
+  ],
+  "building_blocks": [
+    {
+      "block_id": "relation.left",
+      "label": "在左边",
+      "modality": "text",
+      "role": "relation_word",
+      "notes": [
+        "left-of relation word"
+      ]
+    },
+    {
+      "block_id": "relation.right",
+      "label": "在右边",
+      "modality": "text",
+      "role": "relation_word",
+      "notes": [
+        "right-of relation word"
+      ]
+    }
+  ],
+  "phases": [
+    {
+      "phase_id": "demonstrate",
+      "strength": 1.0,
+      "teacher_signal": {
+        "state_items": true,
+        "action_biases": true,
+        "feedback": true
+      }
+    },
+    {
+      "phase_id": "strong_scaffold",
+      "strength": 0.86,
+      "teacher_signal": {
+        "state_items": true,
+        "action_biases": true,
+        "feedback": true
+      }
+    },
+    {
+      "phase_id": "weak_scaffold",
+      "strength": 0.38,
+      "teacher_signal": {
+        "state_items": true,
+        "action_biases": true,
+        "feedback": true
+      }
+    },
+    {
+      "phase_id": "feedback_only",
+      "strength": 0.72,
+      "teacher_signal": {
+        "state_items": false,
+        "action_biases": false,
+        "feedback": true
+      }
+    },
+    {
+      "phase_id": "teacher_off",
+      "strength": 0.0,
+      "teacher_signal": {
+        "state_items": false,
+        "action_biases": false,
+        "feedback": false
+      }
+    },
+    {
+      "phase_id": "cold_retest",
+      "strength": 0.0,
+      "teacher_signal": {
+        "state_items": false,
+        "action_biases": false,
+        "feedback": false
+      }
+    }
+  ],
+  "steps": [
+    {
+      "step_id": "left-0",
+      "title": "红点在蓝点左边",
+      "scenario_tags": [
+        "relation_word",
+        "left"
+      ],
+      "state_items": [
+        "text::红点在蓝点左边",
+        "relation::left_of(red,blue)"
+      ],
+      "action_biases": [
+        {
+          "action": "RelationWordLeft",
+          "strength": 1.0
+        }
+      ],
+      "feedback": "Reward",
+      "expected_evidence": [
+        "teacher-off recalls RelationWordLeft from relation state"
+      ],
+      "notes": []
+    },
+    {
+      "step_id": "right-0",
+      "title": "蓝点在红点右边",
+      "scenario_tags": [
+        "relation_word",
+        "right"
+      ],
+      "state_items": [
+        "text::蓝点在红点右边",
+        "relation::right_of(blue,red)"
+      ],
+      "action_biases": [
+        {
+          "action": "RelationWordRight",
+          "strength": 1.0
+        }
+      ],
+      "feedback": "Reward",
+      "expected_evidence": [
+        "teacher-off recalls RelationWordRight from relation state"
+      ],
+      "notes": []
+    }
+  ],
+  "mastery": {
+    "success_threshold": 0.42,
+    "update_rate": 0.3,
+    "decay_per_mastery": 0.72,
+    "warmup_successes": 2
+  },
+  "guardrails": [
+    "external teacher, not AP core",
+    "teacher-off emits no state_items, action_biases, or feedback",
+    "no hardcoded answers in teacher-off probes"
+  ],
+  "notes": [
+    "controlled relation-word scaffold example"
+  ]
+}

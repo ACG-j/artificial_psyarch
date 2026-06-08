@@ -8,6 +8,7 @@ use serde::{Serialize, de::DeserializeOwned};
 use crate::codec::{Codec, CodecError};
 use crate::learning::agent::LearnedSkillPackage;
 use crate::learning::protocol::AgentLearningRequest;
+use crate::learning::scaffold::{ScaffoldSpecRunBundle, SkillScaffoldSpec};
 use crate::workspace::ensure_parent;
 
 #[derive(Debug)]
@@ -57,10 +58,25 @@ pub fn read_learning_request_text(text: &str) -> Result<AgentLearningRequest, Le
     Ok(serde_json::from_str(text)?)
 }
 
+pub fn read_scaffold_spec(path: impl AsRef<Path>) -> Result<SkillScaffoldSpec, LearningIoError> {
+    read_json(path)
+}
+
+pub fn read_scaffold_spec_text(text: &str) -> Result<SkillScaffoldSpec, LearningIoError> {
+    Ok(serde_json::from_str(text)?)
+}
+
 pub fn write_lesson_bundle<T>(path: impl AsRef<Path>, bundle: &T) -> Result<(), LearningIoError>
 where
     T: Serialize,
 {
+    write_json(path, bundle)
+}
+
+pub fn write_scaffold_bundle(
+    path: impl AsRef<Path>,
+    bundle: &ScaffoldSpecRunBundle,
+) -> Result<(), LearningIoError> {
     write_json(path, bundle)
 }
 

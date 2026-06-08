@@ -3,7 +3,7 @@ use crate::gl::GlOrchestrator;
 use crate::learning::{
     AgentLearningRequest, ArtifactRef, FeedbackPolicy, LearningInput, LearningMaterial,
     LearningSession, LearningSource, Lesson, LessonRunReport, LlmAdapter, LlmBridge, PlannedLesson,
-    read_learning_request, reserved_media_artifacts,
+    read_learning_request, read_scaffold_spec, reserved_media_artifacts,
 };
 use crate::runtime::{APV21Runtime, RuntimeTickTrace};
 use crate::workspace::WorkspacePaths;
@@ -18,7 +18,7 @@ use super::language_bridge::LanguageDialogBridge;
 use super::language_commands::apply_language_command;
 use super::persistence::{initial_trace, load_learning_session};
 use super::runtime_bridge::{apply_text_command_line, default_runtime_actions};
-use super::worker::{TuiWorker, WorkerEvent, WorkerRequest};
+use super::worker::{ScaffoldSpecJob, ScaffoldSpecResult, TuiWorker, WorkerEvent, WorkerRequest};
 
 type AppAction = fn(&mut AppState);
 type CursorAction = fn(&mut TextInput, usize);
@@ -199,16 +199,47 @@ impl AppState {
     }
 
     fn dispatch_submitted_text(&mut self, text: String) {
-        if apply_text_command_line(self, &text) {
-            return;
+        if !self.apply_submitted_command(&text) {
+            self.dispatch_plain_or_learn(text);
         }
-        if apply_language_command(self, &text) {
-            return;
+    }
+
+    fn apply_submitted_command(&mut self, text: &str) -> bool {
+        if apply_text_command_line(self, text) {
+            return true;
         }
+        if apply_language_command(self, text) {
+            return true;
+        }
+        self.apply_scaffold_command(text)
+    }
+
+    fn dispatch_plain_or_learn(&mut self, text: String) {
         match learn_command_goal(&text) {
             Some(goal) => self.queue_user_lesson_goal(goal),
             None => self.answer_submitted_text(text),
         }
+    }
+
+    fn apply_scaffold_command(&mut self, text: &str) -> bool {
+        let Some(path) = scaffold_command_path(text, &self.workspace) else {
+            return false;
+        };
+        match read_scaffold_spec(&path) {
+            Ok(spec) => {
+                self.chat
+                    .push(format!("queued scaffold spec: {}", spec.skill_id));
+                self.submit_worker_job(WorkerRequest::RunScaffoldSpec(Box::new(ScaffoldSpecJob {
+                    learning: self.learning.clone(),
+                    spec,
+                })));
+            }
+            Err(error) => self.trace.push(format!(
+                "scaffold import failed from {}: {error}",
+                path.display()
+            )),
+        }
+        true
     }
 
     fn queue_user_lesson_goal(&mut self, goal: String) {
@@ -310,6 +341,24 @@ impl AppState {
         self.busy_jobs = self.busy_jobs.saturating_sub(1);
         event.apply_to(self);
     }
+
+    pub(crate) fn finish_scaffold_spec(&mut self, result: ScaffoldSpecResult) {
+        self.learning = result.learning;
+        let report = &result.bundle.report;
+        self.chat.push(format!(
+            "scaffold {} teacher_off={:.2} cold_retest={:.2}",
+            report.skill_id,
+            report.teacher_off_accuracy(),
+            report.cold_retest_accuracy()
+        ));
+        self.trace.push(format!(
+            "scaffold mastery: skill={} mastery={:.2} success={} failure={}",
+            result.bundle.mastery.skill_id,
+            result.bundle.mastery.mastery_estimate,
+            result.bundle.mastery.success_steps,
+            result.bundle.mastery.failure_steps
+        ));
+    }
 }
 
 fn learn_command_goal(text: &str) -> Option<String> {
@@ -317,6 +366,16 @@ fn learn_command_goal(text: &str) -> Option<String> {
         .map(str::trim)
         .filter(|goal| !goal.is_empty())
         .map(str::to_owned)
+}
+
+fn scaffold_command_path(text: &str, workspace: &WorkspacePaths) -> Option<PathBuf> {
+    let command = text.strip_prefix("/scaffold")?;
+    let path = command.trim();
+    Some(if path.is_empty() {
+        workspace.agent_request("scaffold.json")
+    } else {
+        PathBuf::from(path)
+    })
 }
 
 fn cursor_action(command: AppCommand) -> Option<CursorAction> {
@@ -493,6 +552,28 @@ mod tests {
     }
 
     #[test]
+    fn scaffold_command_runs_spec_in_worker() {
+        let mut app = AppState::new();
+        let path = std::env::temp_dir().join(format!("ap-scaffold-{}.json", std::process::id()));
+        std::fs::write(&path, scaffold_spec_json()).unwrap();
+
+        app.input
+            .insert_str(&format!("/scaffold {}", path.display()));
+        app.submit_input();
+        wait_for_worker(&mut app);
+        let _ = std::fs::remove_file(&path);
+
+        assert!(app.chat.iter().any(|line| {
+            line.contains("scaffold skill.relation.left") && line.contains("cold_retest=1.00")
+        }));
+        assert!(
+            app.trace
+                .iter()
+                .any(|line| line.contains("scaffold mastery: skill=skill.relation.left"))
+        );
+    }
+
+    #[test]
     fn import_language_command_retrains_dialog_bridge() {
         let mut app = AppState::new();
         let path = std::env::temp_dir().join(format!("ap-language-{}.jsonl", std::process::id()));
@@ -583,5 +664,40 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         panic!("worker job timed out");
+    }
+
+    fn scaffold_spec_json() -> &'static str {
+        r#"{
+  "skill_id": "skill.relation.left",
+  "title": "relation word left",
+  "goal": "learn relation word 在左边",
+  "domain_tags": ["language", "relation_word"],
+  "building_blocks": [
+    {"block_id":"relation.left", "label":"在左边", "modality":"text", "role":"relation_word", "notes":[]}
+  ],
+  "phases": [
+    {"phase_id":"demonstrate","strength":1.0,"teacher_signal":{"state_items":true,"action_biases":true,"feedback":true}},
+    {"phase_id":"strong_scaffold","strength":0.86,"teacher_signal":{"state_items":true,"action_biases":true,"feedback":true}},
+    {"phase_id":"weak_scaffold","strength":0.38,"teacher_signal":{"state_items":true,"action_biases":true,"feedback":true}},
+    {"phase_id":"feedback_only","strength":0.72,"teacher_signal":{"state_items":false,"action_biases":false,"feedback":true}},
+    {"phase_id":"teacher_off","strength":0.0,"teacher_signal":{"state_items":false,"action_biases":false,"feedback":false}},
+    {"phase_id":"cold_retest","strength":0.0,"teacher_signal":{"state_items":false,"action_biases":false,"feedback":false}}
+  ],
+  "steps": [
+    {
+      "step_id":"left-0",
+      "title":"红点在蓝点左边",
+      "scenario_tags":["relation_word"],
+      "state_items":["text::红点在蓝点左边","relation::left_of(red,blue)"],
+      "action_biases":[{"action":"RelationWordLeft","strength":1.0}],
+      "feedback":"Reward",
+      "expected_evidence":["teacher-off recalls RelationWordLeft"],
+      "notes":[]
+    }
+  ],
+  "mastery":{"success_threshold":0.42,"update_rate":0.3,"decay_per_mastery":0.72,"warmup_successes":1},
+  "guardrails":[],
+  "notes":[]
+}"#
     }
 }

@@ -82,6 +82,7 @@ Ctrl-O     从 .ap/exports/lessons/ap-learning-request.json 导入外部请求
 /export-trace
 /media
 /math-report
+/scaffold <path>
 /learning-status
 /help
 ```
@@ -94,6 +95,7 @@ Ctrl-O     从 .ap/exports/lessons/ap-learning-request.json 导入外部请求
 - `/probe obs`：在 teacher-off 下探测 runtime 会选什么动作。
 - `/trace`：展开最近一次 runtime tick 的审计信息。
 - `/math-report`：运行生成数学训练与泛化 probe。
+- `/scaffold <path>`：导入并运行 `skill_scaffold_spec/v2` 风格课程；不带 path 时读取 `.ap/exports/lessons/scaffold.json`。
 - `/learning-status`：显示当前学习 session、报告数、记忆行数、技能路径。
 
 ### 5. 本地工作区
@@ -158,6 +160,24 @@ cat docs/examples/learning/probe-red-circle.json | \
   --agent-in .ap/skills/external/shapes-current.apbin \
   --mode probe
 ```
+
+运行 scaffold 课程：
+
+```bash
+cargo run --bin ap_learn -- \
+  --input docs/examples/learning/scaffold-relation-word.json \
+  --input-kind scaffold \
+  --domain relation_words \
+  --mode learn
+```
+
+TUI 中也可以输入：
+
+```text
+/scaffold docs/examples/learning/scaffold-relation-word.json
+```
+
+scaffold 报告会记录每个 phase 的 teacher packet、teacher-off/cold-retest accuracy 和 mastery 退火状态。
 
 ### 7. 数学训练报告
 
@@ -239,6 +259,16 @@ AgentLearningRequest
 -> LearnableAgent
 -> LessonRunReport
 -> LearnedSkillPackage
+```
+
+如果要走脚手架退火协议，则使用：
+
+```text
+SkillScaffoldSpec
+-> SkillScaffoldController
+-> ScaffoldSpecRunner
+-> LearnableAgent
+-> ScaffoldRunReport
 ```
 
 ### 2. 最重要的安全边界
