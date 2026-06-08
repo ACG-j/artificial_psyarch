@@ -406,12 +406,32 @@ mod tests {
                 .iter()
                 .any(|line| line.contains("grounded=dialog:serve-request"))
         );
+        assert!(
+            app.chat
+                .iter()
+                .any(|line| line.contains("policy=response:task-plan"))
+        );
         assert!(!app.chat.iter().any(|line| line.contains("ObserveText")));
         assert!(
             app.trace
                 .iter()
                 .any(|line| line.contains("teacher-off probe raw response=ObserveText"))
         );
+    }
+
+    #[test]
+    fn greeting_chat_uses_learned_response_policy_label() {
+        let mut app = AppState::new();
+
+        app.input.insert_str("你好");
+        app.submit_input();
+
+        assert!(
+            app.chat
+                .iter()
+                .any(|line| line.contains("policy=response:brief-acknowledge"))
+        );
+        assert!(!app.chat.iter().any(|line| line.contains("你好，我在")));
     }
 
     #[test]

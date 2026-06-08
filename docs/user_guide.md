@@ -582,10 +582,18 @@ action     动作倾向，例如 greet / repair / protect / help / explain / cor
 TUI 普通聊天已经会先经过语言接地：
 
 ```text
-用户输入 -> LanguageGroundingLearner -> DialogUnderstanding -> teacher-off probe
+用户输入 -> LanguageGroundingLearner -> DialogUnderstanding -> ResponsePolicy -> teacher-off probe
 ```
 
 聊天 trace 会出现类似 `language frame:request/service/help -> dialog:serve-request` 的记录。这里不是按固定句子硬编码判断，而是用训练得到的 feature-frame 分数预测状态。
+
+TUI 普通聊天现在显示的是白箱策略标签，例如：
+
+```text
+policy=response:task-plan | grounded=dialog:serve-request | frame=frame:request/service/help
+```
+
+`ResponsePolicy` 也是训练出来的策略层，用来决定“应该采用哪类响应行为”。它还不是自然语言生成器，不会把代码里的固定句子伪装成学会聊天。
 
 可以从 TUI 导入外部语言接地数据：
 
@@ -623,6 +631,22 @@ cargo run --bin language_grounding_report -- \
 ```
 
 输出包含 train/holdout 数量、最终训练准确率、teacher-off holdout 准确率和是否通过。
+
+响应策略也可以导入外部数据：
+
+```text
+/import-response-policy
+/import-response-policy path/to/response-policy.jsonl
+```
+
+不带路径时默认读取 `.ap/exports/language/response-policy.jsonl`。JSONL 每行一个样本：
+
+```json
+{"text":"先比较两个办法","context":"用户需要分支取舍","expected_policy":"response:compare-tradeoffs","split":"train"}
+{"text":"继续写还是先跑测试","context":"两个方案需要选择","expected_policy":"response:compare-tradeoffs","split":"holdout"}
+```
+
+可选字段 `frame` 和 `dialog_act` 可以显式指定语言状态；不填时会按 `expected_policy` 的默认白箱状态构造训练样本。这个数据集训练的是响应行为策略，不是自然语言回复文本。
 
 运行相关测试：
 

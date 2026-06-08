@@ -1,8 +1,9 @@
 use artificial_psyarch::ap::{Feedback, TeacherMode};
 use artificial_psyarch::language_core::{
-    DialogAct, LanguageFrame, LanguageGroundingLearner, LanguageGroundingWorld,
-    language_world_from_json_text, run_language_grounding_phase, train_language_grounding,
-    understand_dialog,
+    DialogAct, LanguageFrame, LanguageGroundingLearner, LanguageGroundingWorld, ResponsePolicy,
+    ResponsePolicyLearner, language_world_from_json_text, response_policy_world_from_json_text,
+    run_language_grounding_phase, run_response_policy_phase, train_language_grounding,
+    train_response_policy, understand_dialog,
 };
 
 #[test]
@@ -163,4 +164,39 @@ fn language_grounding_imports_split_json_dataset() {
         world.holdout_items()[0].expected_frame,
         LanguageFrame::EVALUATE
     );
+}
+
+#[test]
+fn response_policy_learns_strategy_without_hardcoded_reply_text() {
+    let grounding_world = LanguageGroundingWorld::canonical();
+    let mut grounding = LanguageGroundingLearner::default();
+    train_language_grounding(&grounding_world, &mut grounding, 5);
+    let policy = ResponsePolicyLearner::canonical_trained();
+    let understanding = understand_dialog(&grounding, "请你帮我检查", "请求执行任务");
+
+    let decision = policy.predict(&understanding, "请你帮我检查", "请求执行任务");
+
+    assert_eq!(decision.policy, ResponsePolicy::TaskPlan);
+    assert_eq!(decision.policy_label, "response:task-plan");
+}
+
+#[test]
+fn response_policy_imports_external_jsonl_dataset() {
+    let dataset = r#"
+{"id":"p0","text":"先比较两个办法","context":"用户需要分支取舍","expected_policy":"response:compare-tradeoffs","split":"train"}
+{"id":"p1","text":"继续写还是先跑测试","context":"两个方案需要选择","expected_policy":"response:compare-tradeoffs","split":"holdout"}
+"#;
+    let world = response_policy_world_from_json_text(dataset).unwrap();
+    let mut learner = ResponsePolicyLearner::default();
+
+    train_response_policy(&world, &mut learner, 3);
+    let holdout = run_response_policy_phase(
+        world.holdout_items(),
+        &world,
+        &mut learner,
+        TeacherMode::TeacherOff,
+    );
+
+    assert_eq!(world.train_items().len(), 1);
+    assert_eq!(holdout.accuracy, 1.0);
 }

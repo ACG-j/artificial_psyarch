@@ -1,4 +1,4 @@
-use crate::language_core::DialogUnderstanding;
+use crate::language_core::{DialogUnderstanding, ResponsePolicyDecision};
 use crate::learning::{
     AgentLearningRequest, ArtifactRef, LessonRunReport, LlmBridge, PlannedLesson,
 };
@@ -8,14 +8,22 @@ use super::app::AppState;
 impl AppState {
     pub(super) fn answer_chat_message(&mut self, question: String) {
         let understanding = self.language_dialog.understand(&question);
+        let policy = self
+            .language_dialog
+            .response_policy(&understanding, &question);
         let report = self.probe_question(&question);
         let answer = probe_answer(&report);
         self.chat.push(self.text().user_message(&question));
         self.chat.push(
             self.text()
-                .ap_message(&grounded_chat_answer(&understanding)),
+                .ap_message(&grounded_chat_answer(&understanding, &policy)),
         );
         self.trace.push(understanding.trace_line());
+        self.trace.push(format!(
+            "response policy {} evidence={}",
+            policy.policy_label,
+            policy.evidence.join(",")
+        ));
         self.trace
             .push(format!("teacher-off probe raw response={answer}"));
         self.trace.push(format!(
@@ -56,12 +64,15 @@ pub(super) fn probe_answer(report: &LessonRunReport) -> String {
         .unwrap_or_else(|| "NoAnswer".to_owned())
 }
 
-pub(super) fn grounded_chat_answer(understanding: &DialogUnderstanding) -> String {
+pub(super) fn grounded_chat_answer(
+    understanding: &DialogUnderstanding,
+    policy: &ResponsePolicyDecision,
+) -> String {
     format!(
-        "grounded={} | frame={} | {}",
+        "policy={} | grounded={} | frame={}",
+        policy.policy_label,
         understanding.act.label(),
-        understanding.frame_label,
-        understanding.response_hint
+        understanding.frame_label
     )
 }
 
