@@ -20,6 +20,7 @@
 - TUI 交互入口，支持中英文界面切换、输入过滤、基本训练/探针命令。
 - 外部 agent 可通过 JSON 调用 `ap_learn`。
 - 生成数学训练闭环：能从四则运算样本里学到运算符，并对未见过的新题做有限泛化。
+- 通用语言接地：把文本和语境训练成 `LanguageFrame` / 对话动作，可从 JSONL/JSON 数据导入。
 
 注意：现在的“学习”是白箱、可审计的工程闭环，不是大模型式的开放世界学习。它能在已经实现的能力切片里泛化，但不能直接当通用数学模型或通用聊天模型用。
 
@@ -80,6 +81,14 @@ cargo run --bin experiments_local
 cargo run --bin paper_key_suite
 ```
 
+验证外部语言接地数据：
+
+```bash
+cargo run --bin language_grounding_report -- \
+  --input .ap/exports/language/language-grounding.jsonl \
+  --output .ap/reports/language/grounding-report.json
+```
+
 ## 外部 agent 怎么调用
 
 外部 agent 可以用 `ap_learn` 走 JSON 输入输出：
@@ -114,6 +123,7 @@ cat request.json | cargo run --bin ap_learn -- --input - --output -
 ```text
 src/core/          AP-Core、预测、运行时、技能注册等基础结构
 src/learning/      学习请求、课程、agent、报告、技能包读写
+src/language/      语言接地 frame、特征、导入和对话解释
 src/experiments/   论文相关实验切片
 src/repeat_map/    repeat map 相关实现和本地记录
 src/gl/            面向外部 agent / 工具 / 媒体输出的胶水层

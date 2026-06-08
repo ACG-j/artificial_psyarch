@@ -614,6 +614,16 @@ TUI 普通聊天已经会先经过语言接地：
 }
 ```
 
+外部 agent 不进 TUI 也可以验证语言数据：
+
+```bash
+cargo run --bin language_grounding_report -- \
+  --input .ap/exports/language/language-grounding.jsonl \
+  --output .ap/reports/language/grounding-report.json
+```
+
+输出包含 train/holdout 数量、最终训练准确率、teacher-off holdout 准确率和是否通过。
+
 运行相关测试：
 
 ```bash
