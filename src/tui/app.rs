@@ -15,6 +15,7 @@ use std::path::PathBuf;
 use super::editor::TextInput;
 use super::i18n::{UiLanguage, UiText};
 use super::input::{AppCommand, InputFilter};
+use super::language_bridge::LanguageDialogBridge;
 use super::learning_commands;
 use super::runtime_bridge::{apply_text_command_line, default_runtime_actions};
 use super::worker::{
@@ -58,6 +59,7 @@ pub struct AppState {
     pub runtime_traces: Vec<RuntimeTickTrace>,
     pub runtime_actions: Vec<String>,
     pub gl: GlOrchestrator,
+    pub language_dialog: LanguageDialogBridge,
     pub language: UiLanguage,
     pub workspace: WorkspacePaths,
     pub skill_path: PathBuf,
@@ -88,6 +90,7 @@ impl AppState {
             runtime_traces: Vec::new(),
             runtime_actions: default_runtime_actions(),
             gl: GlOrchestrator::default(),
+            language_dialog: LanguageDialogBridge::default(),
             language,
             workspace,
             skill_path,
@@ -209,12 +212,23 @@ impl AppState {
     }
 
     fn answer_chat_message(&mut self, question: String) {
+        let understanding = self.language_dialog.understand(&question);
         let report = self.probe_question(&question);
         let answer = probe_answer(&report);
         self.chat.push(self.text().user_message(&question));
-        self.chat.push(self.text().ap_message(&answer));
+        self.chat.push(
+            self.text()
+                .ap_message(&grounded_chat_answer(&understanding, &answer)),
+        );
+        self.trace.push(understanding.trace_line());
+        self.trace.push(format!(
+            "language grounding rows={}",
+            self.language_dialog.learned_rows()
+        ));
         self.trace
             .push("teacher-off chat probe completed".to_owned());
+        self.language_dialog.record_turn("user", &question);
+        self.language_dialog.record_turn("ap", &answer);
         self.sync_learning_outputs(std::slice::from_ref(&report));
     }
 
@@ -574,6 +588,16 @@ fn probe_answer(report: &LessonRunReport) -> String {
         .unwrap_or_else(|| "NoAnswer".to_owned())
 }
 
+fn grounded_chat_answer(
+    understanding: &crate::language_core::DialogUnderstanding,
+    answer: &str,
+) -> String {
+    format!(
+        "{} | frame={} | {}",
+        answer, understanding.frame_label, understanding.response_hint
+    )
+}
+
 fn report_artifacts(reports: &[LessonRunReport]) -> Vec<ArtifactRef> {
     reports
         .iter()
@@ -629,6 +653,26 @@ mod tests {
         assert!(app.queue.is_empty());
         assert!(app.chat.iter().any(|line| line.contains("red circle")));
         assert_eq!(app.reports.len(), 1);
+    }
+
+    #[test]
+    fn plain_chat_records_language_grounding_trace() {
+        let mut app = AppState::new();
+
+        app.input.insert_str("帮我检查一下");
+        app.submit_input();
+
+        assert!(app.queue.is_empty());
+        assert!(
+            app.trace
+                .iter()
+                .any(|line| line.contains("dialog:serve-request"))
+        );
+        assert!(
+            app.chat
+                .iter()
+                .any(|line| line.contains("frame:request/service/help"))
+        );
     }
 
     #[test]

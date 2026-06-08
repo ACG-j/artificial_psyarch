@@ -557,20 +557,35 @@ cargo run --bin ap_learn -- \
 `LanguageFrame` 目前包含：
 
 ```text
-time       时间取向，例如 present contact / past irreversible / future threat
-affect     情感状态，例如 warm contact / self-blame pain / vigilant fear
-relation   关系模式，例如 open channel / repair rupture / seek safety
-agency     主体责任，例如 mutual / self causal / external uncertain
-action     动作倾向，例如 greet / repair / protect
+time       时间取向，例如 present contact / past irreversible / future threat / present need
+affect     情感状态，例如 warm contact / self-blame pain / vigilant fear / confused gap
+relation   关系模式，例如 open channel / repair rupture / seek safety / ask service
+agency     主体责任，例如 mutual / user goal / agent expected / shared unknown
+action     动作倾向，例如 greet / repair / protect / help / explain / correct
 ```
 
-已接入的实验是 `language_grounding`，第一批训练词/状态包括：
+已接入的实验是 `language_grounding`，当前训练的状态包括：
 
 ```text
 你好 -> 建立/维持交流通道 -> Greet
 后悔 -> 过去不可逆 + 自责痛苦 + 修复关系 -> Repair
 害怕 -> 未来威胁 + 警惕 + 寻求安全 -> Protect
+请求 -> 当前需求 + 期待 AP 行动 -> Help
+解释 -> 理解缺口 + 需要依据 -> Explain
+纠错 -> 对齐偏差 + 用户修正 -> Correct
+选择 -> 多个未来分支 + 取舍 -> Choose
+目标 -> 用户计划 + 后续追踪 -> TrackGoal
+评价 -> 用户反馈 + 调整信号 -> Evaluate
+不确定 -> 共享未知 + 需要澄清 -> Clarify
 ```
+
+TUI 普通聊天已经会先经过语言接地：
+
+```text
+用户输入 -> LanguageGroundingLearner -> DialogUnderstanding -> teacher-off probe
+```
+
+聊天 trace 会出现类似 `language frame:request/service/help -> dialog:serve-request` 的记录。这里不是按固定句子硬编码判断，而是用训练得到的 feature-frame 分数预测状态。
 
 运行相关测试：
 
@@ -584,7 +599,7 @@ cargo test --test language_grounding
 cargo run --bin experiments_local
 ```
 
-后续如果要扩展语言能力，优先增加新的状态帧和 holdout 语境，而不是直接训练长文本回答。
+后续如果要扩展语言能力，优先增加新的状态帧、语境特征和 holdout 语境，而不是直接训练长文本回答。
 
 ### 11. 外部 agent 推荐流程
 
@@ -617,7 +632,7 @@ cargo run --bin ap_learn -- \
 ### 12. 当前限制
 
 - AP 现在不是完整通用智能体。
-- TUI 对话目前是基于已实现学习/probe 路径的文本交互，不是接入真实 LLM 的开放聊天。
+- TUI 对话目前已接入语言状态接地和 teacher-off probe，但不是接入真实 LLM 的开放聊天。
 - LLM adapter 当前主要是接口和安全边界，不是生产级 API client。
 - 多模态输出现在有 artifact 和 GL 计划路径，真实图片/音频渲染能力仍需继续扩展。
 - 训练效果取决于已实现的 learner、课程质量和 teacher-off 验证。

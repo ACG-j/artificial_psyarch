@@ -80,11 +80,74 @@ const CUE_GROUPS: &[CueGroup] = &[
     },
     CueGroup {
         feature: "cue:future_threat",
-        cues: &["害怕", "怕", "担心", "危险", "威胁", "未知", "不确定"],
+        cues: &["害怕", "怕", "担心", "危险", "威胁", "未知风险", "出事"],
     },
     CueGroup {
         feature: "cue:safety_action",
         cues: &["保护", "躲开", "确认", "安全", "求助", "警惕"],
+    },
+    CueGroup {
+        feature: "cue:service_request",
+        cues: &[
+            "帮我",
+            "请你",
+            "能不能",
+            "可以",
+            "麻烦",
+            "执行",
+            "处理",
+            "做一下",
+        ],
+    },
+    CueGroup {
+        feature: "cue:reason_request",
+        cues: &["为什么", "原因", "解释", "说明", "怎么回事", "原理", "依据"],
+    },
+    CueGroup {
+        feature: "cue:correction",
+        cues: &["不对", "不是", "错了", "修正", "纠正", "应该是", "别这样"],
+    },
+    CueGroup {
+        feature: "cue:choice_branch",
+        cues: &["选哪个", "还是", "或者", "比较", "取舍", "方案", "哪个更"],
+    },
+    CueGroup {
+        feature: "cue:goal_signal",
+        cues: &[
+            "我想",
+            "目标",
+            "计划",
+            "接下来",
+            "最终",
+            "训练",
+            "学习",
+            "完成",
+        ],
+    },
+    CueGroup {
+        feature: "cue:evaluation",
+        cues: &[
+            "很好",
+            "可以",
+            "不满意",
+            "太慢",
+            "好用",
+            "不好用",
+            "符合",
+            "问题",
+        ],
+    },
+    CueGroup {
+        feature: "cue:uncertainty",
+        cues: &[
+            "不知道",
+            "不确定",
+            "可能",
+            "也许",
+            "看不懂",
+            "没明白",
+            "疑惑",
+        ],
     },
 ];
 

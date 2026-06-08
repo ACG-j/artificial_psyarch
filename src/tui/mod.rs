@@ -2,6 +2,7 @@ pub mod app;
 pub mod editor;
 pub mod i18n;
 pub mod input;
+pub mod language_bridge;
 pub mod learning_commands;
 pub mod panel_text;
 pub mod render;

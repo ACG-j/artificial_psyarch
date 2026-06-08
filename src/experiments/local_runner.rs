@@ -14,7 +14,7 @@ use crate::experiments::records::{
 };
 use crate::experiments::registry::registered_experiments;
 use crate::experiments::sensor_assoc::{SensorAssocLearner, SensorAssocWorld};
-use crate::language_core::{LanguageGroundingLearner, LanguageGroundingWorld};
+use crate::language_core::{LanguageFrame, LanguageGroundingLearner, LanguageGroundingWorld};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ExperimentRunConfig {
@@ -194,6 +194,7 @@ pub fn run_desktop_control_records(config: ExperimentRunConfig) -> ExperimentRun
 pub fn run_language_grounding_records(config: ExperimentRunConfig) -> ExperimentRun {
     let world = LanguageGroundingWorld::canonical();
     let learner = LanguageGroundingLearner::default();
+    let train_repeats = config.train_repeats.max(LanguageFrame::all().len() + 2);
     run_core_experiment(
         ExperimentSpec::new(
             "language_grounding",
@@ -203,7 +204,7 @@ pub fn run_language_grounding_records(config: ExperimentRunConfig) -> Experiment
         ),
         &world,
         learner,
-        config.train_repeats,
+        train_repeats,
         |item| item.id.clone(),
         |frame| frame.label().to_owned(),
     )

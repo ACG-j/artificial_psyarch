@@ -1,0 +1,84 @@
+use crate::language_core::{
+    DialogUnderstanding, LanguageGroundingLearner, LanguageGroundingWorld,
+    train_language_grounding, understand_dialog,
+};
+
+#[derive(Debug, Clone)]
+pub struct LanguageDialogBridge {
+    learner: LanguageGroundingLearner,
+    context_lines: Vec<String>,
+}
+
+impl Default for LanguageDialogBridge {
+    fn default() -> Self {
+        let world = LanguageGroundingWorld::canonical();
+        let mut learner = LanguageGroundingLearner::default();
+        train_language_grounding(&world, &mut learner, 5);
+        Self {
+            learner,
+            context_lines: Vec::new(),
+        }
+    }
+}
+
+impl LanguageDialogBridge {
+    pub fn understand(&self, text: &str) -> DialogUnderstanding {
+        understand_dialog(&self.learner, text, &self.context())
+    }
+
+    pub fn record_turn(&mut self, role: &str, text: &str) {
+        self.context_lines.push(format!("{role}: {text}"));
+        trim_context(&mut self.context_lines, 6);
+    }
+
+    pub fn learned_rows(&self) -> usize {
+        self.learner.memory_rows()
+    }
+
+    fn context(&self) -> String {
+        self.context_lines.join("\n")
+    }
+}
+
+fn trim_context(lines: &mut Vec<String>, max_lines: usize) {
+    let overflow = lines.len().saturating_sub(max_lines);
+    if overflow > 0 {
+        lines.drain(0..overflow);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::language_core::DialogAct;
+
+    use super::*;
+
+    #[test]
+    fn bridge_learns_dialog_acts_from_grounded_frames() {
+        let bridge = LanguageDialogBridge::default();
+
+        assert_eq!(
+            bridge.understand("帮我跑一下检查").act,
+            DialogAct::ServeRequest
+        );
+        assert_eq!(
+            bridge.understand("不是这个意思，改一下").act,
+            DialogAct::AlignCorrection
+        );
+        assert_eq!(
+            bridge.understand("我不确定下一步").act,
+            DialogAct::AskClarification
+        );
+    }
+
+    #[test]
+    fn bridge_keeps_bounded_context() {
+        let mut bridge = LanguageDialogBridge::default();
+
+        (0..10).for_each(|index| bridge.record_turn("user", &format!("turn-{index}")));
+
+        assert_eq!(bridge.context_lines.len(), 6);
+        assert!(bridge.context().contains("turn-9"));
+        assert!(!bridge.context().contains("turn-0"));
+    }
+}
