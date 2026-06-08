@@ -411,7 +411,7 @@ impl AppState {
         }
         let archive_path = self
             .workspace
-            .interactive_skill_history(&format!("skill-{}.json", self.reports.len()));
+            .interactive_skill_history(&format!("skill-{}.apbin", self.reports.len()));
         if let Err(error) = copy_existing_skill(&self.skill_path, &archive_path) {
             self.trace.push(format!("skill archive failed: {error}"));
         }
@@ -682,6 +682,16 @@ mod tests {
         assert_eq!(
             app.skill_path,
             std::path::PathBuf::from(".ap/skills/interactive/current.apbin")
+        );
+    }
+
+    #[test]
+    fn skill_archive_uses_internal_bincode_extension() {
+        let app = AppState::new();
+
+        assert_eq!(
+            app.workspace.interactive_skill_history("skill-1.apbin"),
+            std::path::PathBuf::from(".ap/skills/interactive/history/skill-1.apbin")
         );
     }
 

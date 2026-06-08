@@ -7,7 +7,7 @@ use ratatui::widgets::{Block, Borders, Paragraph, Wrap};
 use super::app::{AppState, FocusPane};
 use super::editor::TextInput;
 use super::panel_text::{borrowed_lines, borrowed_lines_rev, owned_lines};
-use super::text::fit_owned;
+use super::text::{fit_owned, fit_text};
 
 type PaneRenderer = fn(&mut Frame<'_>, Rect, &AppState);
 
@@ -234,18 +234,41 @@ fn visible_input_text(app: &AppState) -> String {
 }
 
 fn render_status(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
-    let status = fit_owned(
-        app.text().status_line(
+    let status = fit_owned(status_text(app, area.width), area.width as usize);
+    frame.render_widget(Paragraph::new(status).style(Color::DarkGray), area);
+}
+
+fn status_text(app: &AppState, width: u16) -> String {
+    if width < 64 {
+        return compact_status_text(app);
+    }
+    app.text().status_line(
+        app.text().pane_title(app.focus),
+        app.queue.len(),
+        app.artifacts.len(),
+        app.busy_jobs,
+        short_path(app.workspace.root()),
+        short_path(&app.skill_path),
+    )
+}
+
+fn compact_status_text(app: &AppState) -> String {
+    match app.language {
+        super::i18n::UiLanguage::Zh => format!(
+            "{} | 课程={} | 产物={} | 后台={}",
             app.text().pane_title(app.focus),
             app.queue.len(),
             app.artifacts.len(),
-            app.busy_jobs,
-            app.workspace.root().display(),
-            app.skill_path.display(),
+            app.busy_jobs
         ),
-        area.width as usize,
-    );
-    frame.render_widget(Paragraph::new(status).style(Color::DarkGray), area);
+        super::i18n::UiLanguage::En => format!(
+            "{} | lessons={} | artifacts={} | jobs={}",
+            app.text().pane_title(app.focus),
+            app.queue.len(),
+            app.artifacts.len(),
+            app.busy_jobs
+        ),
+    }
 }
 
 fn render_key_hints(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
@@ -317,6 +340,14 @@ fn label<'a>(app: &AppState, en: &'a str, zh: &'a str) -> &'a str {
 
 fn label_value(app: &AppState, en: &str, zh: &str, value: impl std::fmt::Display) -> String {
     format!("{}: {value}", label(app, en, zh))
+}
+
+fn short_path(path: &std::path::Path) -> String {
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_else(|| path.to_str().unwrap_or("."));
+    fit_text(name, 24)
 }
 
 #[cfg(test)]
@@ -409,6 +440,15 @@ mod tests {
 
         assert!(rendered.contains("Ctrl-Q"));
         assert!(rendered.contains("Enter"));
+    }
+
+    #[test]
+    fn status_uses_short_paths_to_keep_counts_visible() {
+        let app = AppState::new();
+        let status = status_text(&app, 48);
+
+        assert!(status.contains("课程=") || status.contains("lessons="));
+        assert!(!status.contains("current.apbin"));
     }
 
     fn test_lesson(goal: &str) -> crate::learning::Lesson {
