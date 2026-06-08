@@ -2,6 +2,7 @@ pub mod canvas_geometry;
 pub mod count_loop;
 pub mod desktop_control;
 pub mod feature_combo;
+pub mod language_grounding;
 pub mod local_runner;
 pub mod long_run;
 pub mod math_fullchain;

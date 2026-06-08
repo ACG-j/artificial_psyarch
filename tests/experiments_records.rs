@@ -22,6 +22,7 @@ fn experiment_registry_entries_are_self_describing_plugins() {
             "canvas_geometry",
             "multimodal_revision",
             "desktop_control",
+            "language_grounding",
         ]
     );
 }
@@ -52,6 +53,7 @@ fn local_experiment_records_cover_all_core_experiments() {
             "canvas_geometry",
             "multimodal_revision",
             "desktop_control_safety",
+            "language_grounding",
         ]
     );
     assert!(records.validation_errors.is_empty());

@@ -546,7 +546,47 @@ cargo run --bin ap_learn -- \
   --mode probe
 ```
 
-### 10. 外部 agent 推荐流程
+### 10. 通用语言训练 V1
+
+当前已开始实现语言状态接地，不是 token 语言模型训练。V1 训练的是：
+
+```text
+文本 + 语境 -> LanguageFrame -> 动作倾向
+```
+
+`LanguageFrame` 目前包含：
+
+```text
+time       时间取向，例如 present contact / past irreversible / future threat
+affect     情感状态，例如 warm contact / self-blame pain / vigilant fear
+relation   关系模式，例如 open channel / repair rupture / seek safety
+agency     主体责任，例如 mutual / self causal / external uncertain
+action     动作倾向，例如 greet / repair / protect
+```
+
+已接入的实验是 `language_grounding`，第一批训练词/状态包括：
+
+```text
+你好 -> 建立/维持交流通道 -> Greet
+后悔 -> 过去不可逆 + 自责痛苦 + 修复关系 -> Repair
+害怕 -> 未来威胁 + 警惕 + 寻求安全 -> Protect
+```
+
+运行相关测试：
+
+```bash
+cargo test --test language_grounding
+```
+
+运行完整实验记录时也会包含 `language_grounding`：
+
+```bash
+cargo run --bin experiments_local
+```
+
+后续如果要扩展语言能力，优先增加新的状态帧和 holdout 语境，而不是直接训练长文本回答。
+
+### 11. 外部 agent 推荐流程
 
 1. 读取用户目标或材料。
 2. 生成训练 `TaskSet`，包含 stimulus、expected_action、rubric。
@@ -574,7 +614,7 @@ cargo run --bin ap_learn -- \
   --mode probe
 ```
 
-### 11. 当前限制
+### 12. 当前限制
 
 - AP 现在不是完整通用智能体。
 - TUI 对话目前是基于已实现学习/probe 路径的文本交互，不是接入真实 LLM 的开放聊天。
@@ -582,7 +622,7 @@ cargo run --bin ap_learn -- \
 - 多模态输出现在有 artifact 和 GL 计划路径，真实图片/音频渲染能力仍需继续扩展。
 - 训练效果取决于已实现的 learner、课程质量和 teacher-off 验证。
 
-### 12. 给 agent 的最低合规清单
+### 13. 给 agent 的最低合规清单
 
 提交训练前检查：
 
