@@ -179,6 +179,28 @@ TUI 中也可以输入：
 
 scaffold 报告会记录每个 phase 的 teacher packet、teacher-off/cold-retest accuracy 和 mastery 退火状态。
 
+严格视觉关系词训练建议使用专门入口：
+
+```bash
+cargo run --bin relation_word_report
+```
+
+默认输入：
+
+```text
+.ap/exports/lessons/scaffold-relation-zh-v1-strict.json
+```
+
+默认输出：
+
+```text
+.ap/exports/bundles/scaffold-relation-zh-v1-strict-bundle.json
+.ap/skills/external/skill.relation.spatial_words.zh.v1.apbin
+.ap/reports/learning/relation-word-report.json
+```
+
+这个入口会先审计课程：每个 step 必须有唯一 `image::` 引用，图片文件名和 state items 不能包含 `left/right/parallel/perp/above/below`、`RelationWord...`、`answer::` 等答案泄漏信号。完整外部 AI 提示词见 `docs/relation_word_training_prompt.md`。
+
 ### 7. 数学训练报告
 
 运行：

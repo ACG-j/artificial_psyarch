@@ -110,6 +110,14 @@ cargo run --bin ap_learn -- \
   --domain relation_words
 ```
 
+严格视觉关系词训练报告：
+
+```bash
+cargo run --bin relation_word_report
+```
+
+默认读取 `.ap/exports/lessons/scaffold-relation-zh-v1-strict.json`，审计图片文件名/路径和 state items 是否泄漏答案，再训练并写出 `.ap/reports/learning/relation-word-report.json`。给外部 AI/agent 的完整提示词在 [docs/relation_word_training_prompt.md](docs/relation_word_training_prompt.md)。
+
 默认会写到 `.ap/exports/bundles/ap-learning-bundle.json`，并把 skill 保存到 `.ap/skills/external/demo-current.apbin`。
 
 之后可以加载同一个技能包做 probe：
