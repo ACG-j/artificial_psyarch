@@ -74,6 +74,7 @@ struct Args {
     domain: String,
     fail_on_audit: bool,
     reload_probe: bool,
+    control_probes: bool,
 }
 
 impl Args {
@@ -96,6 +97,7 @@ impl Args {
             domain: self.domain.clone(),
             fail_on_audit: self.fail_on_audit,
             reload_probe: self.reload_probe,
+            control_probes: self.control_probes,
         }
     }
 
@@ -122,6 +124,7 @@ struct ArgsBuilder {
     domain: String,
     fail_on_audit: bool,
     reload_probe: bool,
+    control_probes: bool,
 }
 
 impl Default for ArgsBuilder {
@@ -137,6 +140,7 @@ impl Default for ArgsBuilder {
             domain: DEFAULT_RELATION_DOMAIN.to_owned(),
             fail_on_audit: true,
             reload_probe: true,
+            control_probes: true,
         }
     }
 }
@@ -152,6 +156,7 @@ impl ArgsBuilder {
             domain: self.domain,
             fail_on_audit: self.fail_on_audit,
             reload_probe: self.reload_probe,
+            control_probes: self.control_probes,
         }
     }
 }
@@ -174,7 +179,7 @@ fn flag_setter(flag: &str) -> Result<FlagSetter, ArgError> {
         .ok_or_else(|| ArgError::UnknownFlag(flag.to_owned()))
 }
 
-const FLAG_SETTERS: [(&str, FlagSetter); 9] = [
+const FLAG_SETTERS: [(&str, FlagSetter); 10] = [
     ("--spec", set_spec),
     ("--holdout-spec", set_holdout_spec),
     ("--bundle", set_bundle),
@@ -184,6 +189,7 @@ const FLAG_SETTERS: [(&str, FlagSetter); 9] = [
     ("--allow-audit-fail", set_allow_audit_fail),
     ("--no-reload-probe", set_no_reload_probe),
     ("--no-holdout-probe", set_no_holdout_probe),
+    ("--no-control-probes", set_no_control_probes),
 ];
 
 fn set_spec(builder: &mut ArgsBuilder, value: Option<String>, flag: &str) -> Result<(), ArgError> {
@@ -262,6 +268,16 @@ fn set_no_holdout_probe(
     Ok(())
 }
 
+fn set_no_control_probes(
+    builder: &mut ArgsBuilder,
+    value: Option<String>,
+    flag: &str,
+) -> Result<(), ArgError> {
+    reject_value(value, flag)?;
+    builder.control_probes = false;
+    Ok(())
+}
+
 fn required_value(value: Option<String>, flag: &str) -> Result<String, ArgError> {
     value.ok_or_else(|| ArgError::MissingValue(flag.to_owned()))
 }
@@ -293,7 +309,7 @@ impl std::fmt::Display for ArgError {
 impl std::error::Error for ArgError {}
 
 fn usage() -> &'static str {
-    "usage: relation_word_report [--spec path] [--holdout-spec path] [--bundle path] [--skill path] [--report path|-] [--domain name] [--allow-audit-fail] [--no-reload-probe] [--no-holdout-probe]"
+    "usage: relation_word_report [--spec path] [--holdout-spec path] [--bundle path] [--skill path] [--report path|-] [--domain name] [--allow-audit-fail] [--no-reload-probe] [--no-holdout-probe] [--no-control-probes]"
 }
 
 #[cfg(test)]
@@ -314,5 +330,6 @@ mod tests {
         );
         assert!(args.fail_on_audit);
         assert!(args.reload_probe);
+        assert!(args.control_probes);
     }
 }

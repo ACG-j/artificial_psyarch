@@ -184,6 +184,11 @@ cargo run --bin relation_word_report -- \
   --domain relation_words
 
 如果框架审计失败，不要修改 AP core。修复 train/holdout scaffold spec 或图片命名后重跑。
+框架默认还会运行 control probes：
+geometry_only 应通过；
+no_geometry 应失败；
+shuffled_expected 应失败。
+这些 control probes 用来证明结果依赖几何数值特征，不是图片路径、对象名或评分路径污染。
 
 第五步：运行基础检查
 
@@ -214,6 +219,9 @@ cold_retest_clean
 reload_same_spec_probe accuracy
 independent_holdout_probe accuracy
 independent_holdout_probe clean
+control_probes.geometry_only accuracy
+control_probes.no_geometry accuracy
+control_probes.shuffled_expected accuracy
 审计是否通过
 如果失败，列出具体 issue 和修复动作
 

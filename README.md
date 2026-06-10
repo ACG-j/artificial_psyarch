@@ -118,6 +118,7 @@ cargo run --bin relation_word_report
 
 默认读取 `.ap/exports/lessons/scaffold-relation-zh-v1-strict.json`，审计图片文件名/路径和 state items 是否泄漏答案，再训练并写出 `.ap/reports/learning/relation-word-report.json`。给外部 AI/agent 的完整提示词在 [docs/relation_word_training_prompt.md](docs/relation_word_training_prompt.md)。
 同时会读取 `.ap/exports/lessons/scaffold-relation-zh-v1-holdout.json` 做独立 teacher-off holdout probe；如果暂时只想跑训练 spec，可显式加 `--no-holdout-probe`。
+默认还会生成 control probes：只保留几何特征应通过，去掉几何特征/打乱期望答案应失败，用来排除文件名、对象名或评分路径污染。
 
 默认会写到 `.ap/exports/bundles/ap-learning-bundle.json`，并把 skill 保存到 `.ap/skills/external/demo-current.apbin`。
 

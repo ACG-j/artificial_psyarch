@@ -74,6 +74,7 @@ pub struct RelationWordTrainingReport {
     pub scaffold: ScaffoldMetricSummary,
     pub reload_probe: Option<ProbeSummary>,
     pub holdout_probe: Option<ProbeSummary>,
+    pub control_probes: Option<ControlProbeReport>,
 }
 
 impl RelationWordTrainingReport {
@@ -81,7 +82,7 @@ impl RelationWordTrainingReport {
         self.pass_checks().into_iter().all(|passed| passed)
     }
 
-    fn pass_checks(&self) -> [bool; 8] {
+    fn pass_checks(&self) -> [bool; 9] {
         [
             self.audit.passed,
             self.holdout_audit_passed(),
@@ -91,6 +92,7 @@ impl RelationWordTrainingReport {
             self.scaffold.cold_retest_accuracy >= 1.0,
             self.reload_probe_passed(),
             self.holdout_probe_passed(),
+            self.control_probes_passed(),
         ]
     }
 
@@ -104,6 +106,12 @@ impl RelationWordTrainingReport {
 
     fn holdout_probe_passed(&self) -> bool {
         self.holdout_probe.as_ref().is_none_or(ProbeSummary::passed)
+    }
+
+    fn control_probes_passed(&self) -> bool {
+        self.control_probes
+            .as_ref()
+            .is_none_or(ControlProbeReport::passed)
     }
 }
 
@@ -130,6 +138,27 @@ impl ProbeSummary {
     fn passed(&self) -> bool {
         self.accuracy >= 1.0 && self.clean
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ControlProbeReport {
+    pub geometry_only: ProbeSummary,
+    pub no_geometry: ProbeSummary,
+    pub shuffled_expected: ProbeSummary,
+}
+
+impl ControlProbeReport {
+    fn passed(&self) -> bool {
+        self.geometry_only.passed()
+            && self.no_geometry.clean
+            && self.no_geometry.accuracy <= chance_accuracy_ceiling()
+            && self.shuffled_expected.clean
+            && self.shuffled_expected.accuracy <= 0.0
+    }
+}
+
+fn chance_accuracy_ceiling() -> f32 {
+    1.0 / REQUIRED_ACTIONS.len() as f32
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -163,6 +192,7 @@ pub struct RelationWordTrainingConfig {
     pub domain: String,
     pub fail_on_audit: bool,
     pub reload_probe: bool,
+    pub control_probes: bool,
 }
 
 pub fn audit_relation_word_spec(spec: &SkillScaffoldSpec) -> RelationWordAuditReport {
@@ -213,6 +243,7 @@ fn run_audited_relation_word_training(
     save_trained_skill(&agent, &spec, &config.skill_path)?;
     let reload_probe = maybe_run_reload_probe(config, &spec)?;
     let holdout_probe = maybe_run_holdout_probe(config, holdout_spec.as_ref())?;
+    let control_probes = maybe_run_control_probes(config, holdout_spec.as_ref().unwrap_or(&spec))?;
     let report = build_report(ReportInputs {
         spec,
         config,
@@ -221,6 +252,7 @@ fn run_audited_relation_word_training(
         bundle: &bundle,
         reload_probe,
         holdout_probe,
+        control_probes,
     });
     Ok((report, bundle))
 }
@@ -256,6 +288,40 @@ fn maybe_run_holdout_probe(
         .transpose()
 }
 
+fn maybe_run_control_probes(
+    config: &RelationWordTrainingConfig,
+    spec: &SkillScaffoldSpec,
+) -> Result<Option<ControlProbeReport>, LearningIoError> {
+    config
+        .control_probes
+        .then(|| run_control_probes(&config.skill_path, spec, &config.domain))
+        .transpose()
+}
+
+pub fn run_control_probes(
+    skill_path: &Path,
+    spec: &SkillScaffoldSpec,
+    domain: &str,
+) -> Result<ControlProbeReport, LearningIoError> {
+    Ok(ControlProbeReport {
+        geometry_only: run_relation_word_holdout_probe(
+            skill_path,
+            &control_spec(spec, ControlVariant::GeometryOnly),
+            domain,
+        )?,
+        no_geometry: run_relation_word_holdout_probe(
+            skill_path,
+            &control_spec(spec, ControlVariant::NoGeometry),
+            domain,
+        )?,
+        shuffled_expected: run_relation_word_holdout_probe(
+            skill_path,
+            &control_spec(spec, ControlVariant::ShuffledExpected),
+            domain,
+        )?,
+    })
+}
+
 pub fn run_relation_word_holdout_probe(
     skill_path: &Path,
     spec: &SkillScaffoldSpec,
@@ -284,6 +350,7 @@ struct ReportInputs<'a> {
     bundle: &'a ScaffoldSpecRunBundle,
     reload_probe: Option<ProbeSummary>,
     holdout_probe: Option<ProbeSummary>,
+    control_probes: Option<ControlProbeReport>,
 }
 
 fn build_report(inputs: ReportInputs<'_>) -> RelationWordTrainingReport {
@@ -309,6 +376,7 @@ fn build_report(inputs: ReportInputs<'_>) -> RelationWordTrainingReport {
         scaffold: ScaffoldMetricSummary::from(inputs.bundle),
         reload_probe: inputs.reload_probe,
         holdout_probe: inputs.holdout_probe,
+        control_probes: inputs.control_probes,
     }
 }
 
@@ -338,6 +406,7 @@ fn report_without_training(
         scaffold: ScaffoldMetricSummary::default(),
         reload_probe: None,
         holdout_probe: None,
+        control_probes: None,
     }
 }
 
@@ -388,6 +457,88 @@ fn expected_action(step: &ScaffoldStep) -> Option<String> {
         .iter()
         .max_by(|left, right| left.strength.total_cmp(&right.strength))
         .map(|bias| bias.action.clone())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ControlVariant {
+    GeometryOnly,
+    NoGeometry,
+    ShuffledExpected,
+}
+
+fn control_spec(spec: &SkillScaffoldSpec, variant: ControlVariant) -> SkillScaffoldSpec {
+    let mut control = spec.clone();
+    control.title = format!("{} {:?}", control.title, variant);
+    control.steps = match variant {
+        ControlVariant::GeometryOnly => spec.steps.iter().map(geometry_only_step).collect(),
+        ControlVariant::NoGeometry => spec.steps.iter().map(no_geometry_step).collect(),
+        ControlVariant::ShuffledExpected => shuffled_expected_steps(&spec.steps),
+    };
+    control
+}
+
+fn geometry_only_step(step: &ScaffoldStep) -> ScaffoldStep {
+    let mut control = step.clone();
+    control.state_items = step
+        .state_items
+        .iter()
+        .filter(|item| is_geometry_feature(item))
+        .cloned()
+        .collect();
+    control
+}
+
+fn no_geometry_step(step: &ScaffoldStep) -> ScaffoldStep {
+    let mut control = step.clone();
+    control.state_items = step
+        .state_items
+        .iter()
+        .filter(|item| !is_geometry_feature(item))
+        .cloned()
+        .collect();
+    control
+}
+
+fn shuffled_expected_steps(steps: &[ScaffoldStep]) -> Vec<ScaffoldStep> {
+    steps
+        .iter()
+        .map(|step| step_with_expected_action(step, wrong_expected_action(step)))
+        .collect()
+}
+
+fn wrong_expected_action(step: &ScaffoldStep) -> String {
+    expected_action(step)
+        .as_deref()
+        .and_then(shuffled_action)
+        .unwrap_or("RelationWordLeft")
+        .to_owned()
+}
+
+fn shuffled_action(action: &str) -> Option<&'static str> {
+    SHUFFLED_ACTION_PAIRS.iter().find_map(
+        |(from, to)| {
+            if *from == action { Some(*to) } else { None }
+        },
+    )
+}
+
+const SHUFFLED_ACTION_PAIRS: &[(&str, &str)] = &[
+    ("RelationWordLeft", "RelationWordRight"),
+    ("RelationWordRight", "RelationWordLeft"),
+    ("RelationWordAbove", "RelationWordBelow"),
+    ("RelationWordBelow", "RelationWordAbove"),
+    ("RelationWordParallel", "RelationWordPerpendicular"),
+    ("RelationWordPerpendicular", "RelationWordParallel"),
+];
+
+fn step_with_expected_action(step: &ScaffoldStep, action: String) -> ScaffoldStep {
+    let mut control = step.clone();
+    control.action_biases = vec![crate::learning::scaffold::StepActionBias::new(action, 1.0)];
+    control
+}
+
+fn is_geometry_feature(item: &str) -> bool {
+    item.starts_with("axis::") || item.starts_with("geometry::")
 }
 
 impl Default for ScaffoldMetricSummary {
@@ -654,6 +805,12 @@ mod tests {
                 .as_ref()
                 .is_some_and(|audit| audit.passed)
         );
+        assert!(
+            report
+                .control_probes
+                .as_ref()
+                .is_some_and(ControlProbeReport::passed)
+        );
     }
 
     #[test]
@@ -769,6 +926,7 @@ mod tests {
             domain: DEFAULT_RELATION_DOMAIN.to_owned(),
             fail_on_audit: true,
             reload_probe: true,
+            control_probes: true,
         }
     }
 }

@@ -202,6 +202,7 @@ cargo run --bin relation_word_report
 
 这个入口会先审计课程：每个 step 必须有唯一 `image::` 引用，图片文件名和 state items 不能包含 `left/right/parallel/perp/above/below`、`RelationWord...`、`answer::` 等答案泄漏信号。完整外部 AI 提示词见 `docs/relation_word_training_prompt.md`。
 训练完成后会加载 `.ap/skills/external/skill.relation.spatial_words.zh.v1.apbin`，对 holdout spec 执行纯 TeacherOff probe，不再运行 demonstrate/strong/weak/feedback-only 阶段。这个 `holdout_probe` 才是关系词训练的主要泛化指标。
+默认还会执行 control probes：`geometry_only` 应通过，`no_geometry` 和 `shuffled_expected` 应失败，用于证明结果依赖几何数值特征而不是图片路径、对象名或评分路径。
 
 ### 7. 数学训练报告
 
