@@ -179,10 +179,10 @@ impl UiText {
     pub fn runtime_commands(self) -> &'static str {
         match self.language {
             UiLanguage::Zh => {
-                "runtime 命令: /train obs => action | /probe obs | /trace | /export-trace | /media | /math-report | /learning-status"
+                "runtime 命令: /train obs => action | /probe obs | /relation scene-json | /trace | /export-trace | /media | /math-report | /learning-status"
             }
             UiLanguage::En => {
-                "runtime commands: /train obs => action | /probe obs | /trace | /export-trace | /media | /math-report | /learning-status"
+                "runtime commands: /train obs => action | /probe obs | /relation scene-json | /trace | /export-trace | /media | /math-report | /learning-status"
             }
         }
     }

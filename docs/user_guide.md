@@ -204,6 +204,15 @@ cargo run --bin relation_word_report
 训练完成后会加载 `.ap/skills/external/skill.relation.spatial_words.zh.v1.apbin`，对 holdout spec 执行纯 TeacherOff probe，不再运行 demonstrate/strong/weak/feedback-only 阶段。这个 `holdout_probe` 才是关系词训练的主要泛化指标。
 默认还会执行 control probes：`geometry_only` 应通过，`no_geometry` 和 `shuffled_expected` 应失败，用于证明结果依赖几何数值特征而不是图片路径、对象名或评分路径。
 
+训练后可以用结构化 scene JSON 调用关系词 skill：
+
+```bash
+cargo run --bin relation_probe -- \
+  --scene '{"objects":[{"id":"p","center":[10,50]},{"id":"q","center":[90,50]}]}'
+```
+
+TUI 内输入 `/relation <scene-json>` 会走同一个 teacher-off probe，并把内部 action 转成中文关系词。
+
 ### 7. 数学训练报告
 
 运行：

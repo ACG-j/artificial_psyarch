@@ -10,6 +10,7 @@ pub mod language_commands;
 pub mod learning_commands;
 pub mod panel_text;
 pub mod persistence;
+pub mod relation_commands;
 pub mod render;
 pub mod runtime_bridge;
 pub mod terminal_io;

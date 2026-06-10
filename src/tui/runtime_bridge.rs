@@ -186,6 +186,7 @@ fn push_runtime_help(app: &mut AppState) {
         "/media".to_owned(),
         "/math-report".to_owned(),
         "/learning-status".to_owned(),
+        "/relation <scene-json>".to_owned(),
     ]);
 }
 

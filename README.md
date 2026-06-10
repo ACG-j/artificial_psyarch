@@ -120,6 +120,15 @@ cargo run --bin relation_word_report
 同时会读取 `.ap/exports/lessons/scaffold-relation-zh-v1-holdout.json` 做独立 teacher-off holdout probe；如果暂时只想跑训练 spec，可显式加 `--no-holdout-probe`。
 默认还会生成 control probes：只保留几何特征应通过，去掉几何特征/打乱期望答案应失败，用来排除文件名、对象名或评分路径污染。
 
+训练完成后可以直接用结构化 scene JSON 调用已保存的关系词 skill：
+
+```bash
+cargo run --bin relation_probe -- \
+  --scene '{"objects":[{"id":"p","center":[10,50]},{"id":"q","center":[90,50]}]}'
+```
+
+TUI 内也可以输入 `/relation <scene-json>`，同样走 `.ap/skills/external/skill.relation.spatial_words.zh.v1.apbin` 的 teacher-off probe。
+
 默认会写到 `.ap/exports/bundles/ap-learning-bundle.json`，并把 skill 保存到 `.ap/skills/external/demo-current.apbin`。
 
 之后可以加载同一个技能包做 probe：

@@ -4,6 +4,8 @@ pub mod math;
 pub mod math_curriculum;
 pub mod model;
 pub mod protocol;
+pub mod relation_runtime;
+pub mod relation_scene;
 pub mod relation_words;
 pub mod runner;
 pub mod scaffold;
@@ -28,6 +30,14 @@ pub use protocol::{
     AgentLearningRequest, AgentLearningResponse, AgentMessage, ConversationTurn, HoldoutSpec,
     HoldoutSplit, LearningIntent, LlmAdapter, LlmBridge, LlmSafetyReview, MediaOutput,
     PlannedLesson, ToolTranslationPlan, ToolTranslationRequest,
+};
+pub use relation_runtime::{
+    RelationProbeError, RelationProbeReport, default_relation_skill_path, probe_relation_scene,
+    probe_relation_scene_json,
+};
+pub use relation_scene::{
+    RelationScene, RelationSceneError, SceneObject, SceneQuery, relation_scene_from_json,
+    relation_scene_state_items,
 };
 pub use relation_words::{
     ControlProbeReport, DEFAULT_RELATION_BUNDLE, DEFAULT_RELATION_DOMAIN,

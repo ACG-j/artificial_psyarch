@@ -17,6 +17,7 @@ use super::input::{AppCommand, InputFilter};
 use super::language_bridge::LanguageDialogBridge;
 use super::language_commands::apply_language_command;
 use super::persistence::{initial_trace, load_learning_session};
+use super::relation_commands::apply_relation_command;
 use super::runtime_bridge::{apply_text_command_line, default_runtime_actions};
 use super::worker::{ScaffoldSpecJob, ScaffoldSpecResult, TuiWorker, WorkerEvent, WorkerRequest};
 
@@ -209,6 +210,9 @@ impl AppState {
             return true;
         }
         if apply_language_command(self, text) {
+            return true;
+        }
+        if apply_relation_command(self, text) {
             return true;
         }
         self.apply_scaffold_command(text)
