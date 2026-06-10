@@ -116,6 +116,7 @@ impl LearnableAgent {
     fn recall_action(&self, task: &LessonTask) -> String {
         self.positive_action_ids(task)
             .map(|ids| self.best_action(task, ids))
+            .or_else(|| self.feature_generalized_action(task))
             .or_else(|| self.arithmetic_answer(task))
             .unwrap_or_else(|| fallback_response(&task.stimulus).to_owned())
     }
@@ -149,6 +150,23 @@ impl LearnableAgent {
             .memory
             .best_action(&self.domain, &stimulus_key(&task.stimulus), &ids);
         self.actions[action].clone()
+    }
+
+    fn feature_generalized_action(&self, task: &LessonTask) -> Option<String> {
+        let query = structured_features(&task.stimulus);
+        (!query.is_empty())
+            .then(|| self.best_feature_action(&query))
+            .flatten()
+            .map(|action| self.actions[action].clone())
+    }
+
+    fn best_feature_action(&self, query: &[String]) -> Option<usize> {
+        (0..self.actions.len())
+            .filter_map(|action| {
+                feature_action_score(self.memory.events(), &self.domain, query, action)
+            })
+            .max_by_key(|score| (score.score, std::cmp::Reverse(score.action)))
+            .map(|score| score.action)
     }
 
     fn action_ids(&self) -> Option<Vec<usize>> {
@@ -311,6 +329,112 @@ fn stimulus_value(stimulus: &MaterialStimulus) -> String {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FeatureActionScore {
+    action: usize,
+    score: i32,
+}
+
+fn feature_action_score(
+    events: &[MemoryEvent<usize>],
+    domain: &str,
+    query: &[String],
+    action: usize,
+) -> Option<FeatureActionScore> {
+    let score: i32 = events
+        .iter()
+        .filter(|event| event.context == domain && event.action == action)
+        .map(|event| feature_event_score(event, query))
+        .sum();
+    (score > 0).then_some(FeatureActionScore { action, score })
+}
+
+fn feature_event_score(event: &MemoryEvent<usize>, query: &[String]) -> i32 {
+    let memory = structured_features_from_text(&event.state_id);
+    let overlap = memory
+        .iter()
+        .filter(|feature| query.contains(feature))
+        .count() as i32;
+    overlap * event.feedback.score()
+}
+
+fn structured_features(stimulus: &MaterialStimulus) -> Vec<String> {
+    match stimulus {
+        MaterialStimulus::Text(text) => structured_features_from_text(text),
+        MaterialStimulus::Json(value) => structured_features_from_text(&value.to_string()),
+        MaterialStimulus::ImageRef(_) | MaterialStimulus::AudioRef(_) => Vec::new(),
+    }
+}
+
+fn structured_features_from_text(text: &str) -> Vec<String> {
+    text.split('|')
+        .map(str::trim)
+        .flat_map(structured_features_for_item)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
+}
+
+fn structured_features_for_item(item: &str) -> Vec<String> {
+    if !is_structured_feature(item) {
+        return Vec::new();
+    }
+    let mut features = vec![normalize_structured_feature(item)];
+    if let Some(feature) = numeric_relation_feature(item) {
+        features.push(feature);
+    }
+    features
+}
+
+fn is_structured_feature(item: &str) -> bool {
+    STRUCTURED_FEATURE_PREFIXES
+        .iter()
+        .any(|prefix| item.starts_with(prefix))
+}
+
+const STRUCTURED_FEATURE_PREFIXES: [&str; 4] =
+    ["object::", "axis::", "geometry::", "visual_feature::"];
+
+fn normalize_structured_feature(item: &str) -> String {
+    item.split_whitespace().next().unwrap_or(item).to_owned()
+}
+
+fn numeric_relation_feature(item: &str) -> Option<String> {
+    let (label, value) = item.split_once('=')?;
+    let value = parse_feature_number(value)?;
+    let bucket = numeric_bucket(value);
+    Some(format!("{}::{bucket}", canonical_numeric_label(label)))
+}
+
+fn canonical_numeric_label(label: &str) -> String {
+    match label.split_once('(') {
+        Some((prefix, _)) => prefix.to_owned(),
+        None => label.to_owned(),
+    }
+}
+
+fn parse_feature_number(value: &str) -> Option<f32> {
+    match value.trim() {
+        "infinity" | "+infinity" => Some(f32::INFINITY),
+        "-infinity" => Some(f32::NEG_INFINITY),
+        value => value.parse().ok(),
+    }
+}
+
+fn numeric_bucket(value: f32) -> &'static str {
+    if value.is_infinite() {
+        "infinite"
+    } else if value == 0.0 {
+        "zero"
+    } else if value == 90.0 {
+        "ninety"
+    } else if value.is_sign_negative() {
+        "negative"
+    } else {
+        "positive"
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -385,5 +509,41 @@ mod tests {
         );
 
         assert_eq!(response, "ObserveText");
+    }
+
+    #[test]
+    fn structured_numeric_features_generalize_across_unseen_text_keys() {
+        let lesson = LearningInput::new(
+            LearningSource::User,
+            LearningMaterial::TaskSet(vec![
+                LessonTask::new(
+                    "delta-train",
+                    MaterialStimulus::Text(
+                        "image::asset_001.svg | axis::x_delta(a,b)=-60".to_owned(),
+                    ),
+                )
+                .with_expected_action("ActionNegativeDelta"),
+            ]),
+            "learn numeric feature",
+            TeacherMode::FeedbackOnly,
+            FeedbackPolicy::AutomaticExaminer,
+        )
+        .into_lesson("feature-generalization");
+        let mut agent = LearnableAgent::new("test");
+        agent.learn_from_feedback(
+            &lesson,
+            &lesson.tasks[0],
+            "ActionNegativeDelta",
+            Feedback::Reward,
+            TeacherMode::FeedbackOnly,
+        );
+        let probe = LessonTask::new(
+            "delta-probe",
+            MaterialStimulus::Text("image::asset_999.svg | axis::x_delta(p,q)=-42".to_owned()),
+        );
+
+        let response = agent.respond(&probe, TeacherMode::TeacherOff);
+
+        assert_eq!(response, "ActionNegativeDelta");
     }
 }

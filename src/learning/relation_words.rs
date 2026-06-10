@@ -4,6 +4,11 @@ use std::path::{Path, PathBuf};
 
 use crate::learning::agent::LearnableAgent;
 use crate::learning::io::{LearningIoError, read_skill_package, write_skill_package};
+use crate::learning::model::{
+    FeedbackPolicy, LearningInput, LearningMaterial, LearningSource, Lesson, LessonTask,
+    MaterialStimulus,
+};
+use crate::learning::runner::LessonRunner;
 use crate::learning::scaffold::{
     ScaffoldPhaseId, ScaffoldSpecRunBundle, ScaffoldSpecRunner, ScaffoldStep, SkillScaffoldSpec,
 };
@@ -12,6 +17,7 @@ use crate::workspace::ensure_parent;
 pub const DEFAULT_RELATION_SKILL_ID: &str = "skill.relation.spatial_words.zh.v1";
 pub const DEFAULT_RELATION_DOMAIN: &str = "relation_words";
 pub const DEFAULT_RELATION_SPEC: &str = "scaffold-relation-zh-v1-strict.json";
+pub const DEFAULT_RELATION_HOLDOUT_SPEC: &str = "scaffold-relation-zh-v1-holdout.json";
 pub const DEFAULT_RELATION_BUNDLE: &str = "scaffold-relation-zh-v1-strict-bundle.json";
 pub const DEFAULT_RELATION_SKILL: &str = "skill.relation.spatial_words.zh.v1.apbin";
 
@@ -53,6 +59,7 @@ const LEAKAGE_TERMS: [&str; 18] = [
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RelationWordTrainingReport {
     pub spec_path: String,
+    pub holdout_spec_path: Option<String>,
     pub skill_path: String,
     pub bundle_path: String,
     pub skill_id: String,
@@ -63,8 +70,10 @@ pub struct RelationWordTrainingReport {
     pub action_counts: BTreeMap<String, usize>,
     pub scenario_counts: BTreeMap<String, usize>,
     pub audit: RelationWordAuditReport,
+    pub holdout_audit: Option<RelationWordAuditReport>,
     pub scaffold: ScaffoldMetricSummary,
-    pub reload_probe: Option<ReloadProbeSummary>,
+    pub reload_probe: Option<ProbeSummary>,
+    pub holdout_probe: Option<ProbeSummary>,
 }
 
 impl RelationWordTrainingReport {
@@ -72,21 +81,29 @@ impl RelationWordTrainingReport {
         self.pass_checks().into_iter().all(|passed| passed)
     }
 
-    fn pass_checks(&self) -> [bool; 6] {
+    fn pass_checks(&self) -> [bool; 8] {
         [
             self.audit.passed,
+            self.holdout_audit_passed(),
             self.scaffold.teacher_off_clean,
             self.scaffold.cold_retest_clean,
             self.scaffold.teacher_off_accuracy >= 1.0,
             self.scaffold.cold_retest_accuracy >= 1.0,
             self.reload_probe_passed(),
+            self.holdout_probe_passed(),
         ]
     }
 
     fn reload_probe_passed(&self) -> bool {
-        self.reload_probe
-            .as_ref()
-            .is_none_or(ReloadProbeSummary::passed)
+        self.reload_probe.as_ref().is_none_or(ProbeSummary::passed)
+    }
+
+    fn holdout_audit_passed(&self) -> bool {
+        self.holdout_audit.as_ref().is_none_or(|audit| audit.passed)
+    }
+
+    fn holdout_probe_passed(&self) -> bool {
+        self.holdout_probe.as_ref().is_none_or(ProbeSummary::passed)
     }
 }
 
@@ -102,14 +119,14 @@ pub struct ScaffoldMetricSummary {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ReloadProbeSummary {
+pub struct ProbeSummary {
     pub accuracy: f32,
     pub clean: bool,
     pub attempts: usize,
     pub answers: Vec<String>,
 }
 
-impl ReloadProbeSummary {
+impl ProbeSummary {
     fn passed(&self) -> bool {
         self.accuracy >= 1.0 && self.clean
     }
@@ -140,6 +157,7 @@ impl RelationWordAuditReport {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RelationWordTrainingConfig {
     pub spec_path: PathBuf,
+    pub holdout_spec_path: Option<PathBuf>,
     pub bundle_path: PathBuf,
     pub skill_path: PathBuf,
     pub domain: String,
@@ -153,38 +171,57 @@ pub fn audit_relation_word_spec(spec: &SkillScaffoldSpec) -> RelationWordAuditRe
 
 pub fn run_relation_word_training(
     spec: SkillScaffoldSpec,
+    holdout_spec: Option<SkillScaffoldSpec>,
     config: &RelationWordTrainingConfig,
 ) -> Result<(RelationWordTrainingReport, ScaffoldSpecRunBundle), LearningIoError> {
     let audit = audit_relation_word_spec(&spec);
-    if let Some(result) = audit_failure_result(&spec, config, &audit) {
+    let holdout_audit = holdout_spec.as_ref().map(audit_relation_word_spec);
+    if let Some(result) = audit_failure_result(&spec, config, &audit, holdout_audit.clone()) {
         return Ok(result);
     }
-    run_audited_relation_word_training(spec, config, audit)
+    run_audited_relation_word_training(spec, holdout_spec, config, audit, holdout_audit)
 }
 
 fn audit_failure_result(
     spec: &SkillScaffoldSpec,
     config: &RelationWordTrainingConfig,
     audit: &RelationWordAuditReport,
+    holdout_audit: Option<RelationWordAuditReport>,
 ) -> Option<(RelationWordTrainingReport, ScaffoldSpecRunBundle)> {
-    (config.fail_on_audit && !audit.passed).then(|| {
-        (
-            report_without_training(spec, config, audit.clone()),
-            empty_bundle(spec.clone()),
-        )
+    (config.fail_on_audit && audit_failed(audit, holdout_audit.as_ref())).then(|| {
+        let report = report_without_training(spec, config, audit.clone(), holdout_audit);
+        (report, empty_bundle(spec.clone()))
     })
+}
+
+fn audit_failed(
+    audit: &RelationWordAuditReport,
+    holdout: Option<&RelationWordAuditReport>,
+) -> bool {
+    !audit.passed || holdout.is_some_and(|audit| !audit.passed)
 }
 
 fn run_audited_relation_word_training(
     spec: SkillScaffoldSpec,
+    holdout_spec: Option<SkillScaffoldSpec>,
     config: &RelationWordTrainingConfig,
     audit: RelationWordAuditReport,
+    holdout_audit: Option<RelationWordAuditReport>,
 ) -> Result<(RelationWordTrainingReport, ScaffoldSpecRunBundle), LearningIoError> {
     let mut agent = LearnableAgent::new(config.domain.clone());
     let bundle = ScaffoldSpecRunner::new(&config.domain).run(&mut agent, &spec);
     save_trained_skill(&agent, &spec, &config.skill_path)?;
-    let reload_probe = maybe_run_reload_probe(config, &bundle)?;
-    let report = build_report(spec, config, audit, &bundle, reload_probe);
+    let reload_probe = maybe_run_reload_probe(config, &spec)?;
+    let holdout_probe = maybe_run_holdout_probe(config, holdout_spec.as_ref())?;
+    let report = build_report(ReportInputs {
+        spec,
+        config,
+        audit,
+        holdout_audit,
+        bundle: &bundle,
+        reload_probe,
+        holdout_probe,
+    });
     Ok((report, bundle))
 }
 
@@ -202,50 +239,76 @@ fn save_trained_skill(
 
 fn maybe_run_reload_probe(
     config: &RelationWordTrainingConfig,
-    bundle: &ScaffoldSpecRunBundle,
-) -> Result<Option<ReloadProbeSummary>, LearningIoError> {
+    spec: &SkillScaffoldSpec,
+) -> Result<Option<ProbeSummary>, LearningIoError> {
     config
         .reload_probe
-        .then(|| run_reload_probe(&config.skill_path, bundle, &config.domain))
+        .then(|| run_relation_word_holdout_probe(&config.skill_path, spec, &config.domain))
         .transpose()
 }
 
-fn run_reload_probe(
+fn maybe_run_holdout_probe(
+    config: &RelationWordTrainingConfig,
+    holdout_spec: Option<&SkillScaffoldSpec>,
+) -> Result<Option<ProbeSummary>, LearningIoError> {
+    holdout_spec
+        .map(|spec| run_relation_word_holdout_probe(&config.skill_path, spec, &config.domain))
+        .transpose()
+}
+
+pub fn run_relation_word_holdout_probe(
     skill_path: &Path,
-    bundle: &ScaffoldSpecRunBundle,
+    spec: &SkillScaffoldSpec,
     domain: &str,
-) -> Result<ReloadProbeSummary, LearningIoError> {
+) -> Result<ProbeSummary, LearningIoError> {
     let mut agent = LearnableAgent::from_skill_package(read_skill_package(skill_path)?);
-    let probe_bundle = ScaffoldSpecRunner::new(domain).run(&mut agent, &bundle.spec);
-    Ok(ReloadProbeSummary {
-        accuracy: probe_bundle.report.teacher_off_accuracy(),
-        clean: probe_bundle.report.teacher_off_clean(),
-        attempts: phase_attempt_count(&probe_bundle, ScaffoldPhaseId::TeacherOff),
-        answers: phase_answers(&probe_bundle, ScaffoldPhaseId::TeacherOff),
+    let lesson = holdout_lesson_from_spec(spec, domain);
+    let report = LessonRunner::new(domain).run_probe_with_agent(&mut agent, &lesson);
+    Ok(ProbeSummary {
+        accuracy: report.skill_report.holdout_accuracy(),
+        clean: report.taint_audit.passed(),
+        attempts: report.holdout_attempts.len(),
+        answers: report
+            .holdout_attempts
+            .iter()
+            .map(|attempt| attempt.response.clone())
+            .collect(),
     })
 }
 
-fn build_report(
+struct ReportInputs<'a> {
     spec: SkillScaffoldSpec,
-    config: &RelationWordTrainingConfig,
+    config: &'a RelationWordTrainingConfig,
     audit: RelationWordAuditReport,
-    bundle: &ScaffoldSpecRunBundle,
-    reload_probe: Option<ReloadProbeSummary>,
-) -> RelationWordTrainingReport {
+    holdout_audit: Option<RelationWordAuditReport>,
+    bundle: &'a ScaffoldSpecRunBundle,
+    reload_probe: Option<ProbeSummary>,
+    holdout_probe: Option<ProbeSummary>,
+}
+
+fn build_report(inputs: ReportInputs<'_>) -> RelationWordTrainingReport {
+    let spec = inputs.spec;
     RelationWordTrainingReport {
-        spec_path: config.spec_path.display().to_string(),
-        skill_path: config.skill_path.display().to_string(),
-        bundle_path: config.bundle_path.display().to_string(),
+        spec_path: inputs.config.spec_path.display().to_string(),
+        holdout_spec_path: inputs
+            .config
+            .holdout_spec_path
+            .as_ref()
+            .map(|path| path.display().to_string()),
+        skill_path: inputs.config.skill_path.display().to_string(),
+        bundle_path: inputs.config.bundle_path.display().to_string(),
         skill_id: spec.skill_id.clone(),
-        domain: config.domain.clone(),
+        domain: inputs.config.domain.clone(),
         steps: spec.steps.len(),
         image_refs: image_refs(&spec).len(),
         unique_image_refs: image_refs(&spec).into_iter().collect::<BTreeSet<_>>().len(),
         action_counts: action_counts(&spec),
         scenario_counts: scenario_counts(&spec),
-        audit,
-        scaffold: ScaffoldMetricSummary::from(bundle),
-        reload_probe,
+        audit: inputs.audit,
+        holdout_audit: inputs.holdout_audit,
+        scaffold: ScaffoldMetricSummary::from(inputs.bundle),
+        reload_probe: inputs.reload_probe,
+        holdout_probe: inputs.holdout_probe,
     }
 }
 
@@ -253,9 +316,14 @@ fn report_without_training(
     spec: &SkillScaffoldSpec,
     config: &RelationWordTrainingConfig,
     audit: RelationWordAuditReport,
+    holdout_audit: Option<RelationWordAuditReport>,
 ) -> RelationWordTrainingReport {
     RelationWordTrainingReport {
         spec_path: config.spec_path.display().to_string(),
+        holdout_spec_path: config
+            .holdout_spec_path
+            .as_ref()
+            .map(|path| path.display().to_string()),
         skill_path: config.skill_path.display().to_string(),
         bundle_path: config.bundle_path.display().to_string(),
         skill_id: spec.skill_id.clone(),
@@ -266,8 +334,10 @@ fn report_without_training(
         action_counts: action_counts(spec),
         scenario_counts: scenario_counts(spec),
         audit,
+        holdout_audit,
         scaffold: ScaffoldMetricSummary::default(),
         reload_probe: None,
+        holdout_probe: None,
     }
 }
 
@@ -287,6 +357,37 @@ fn empty_bundle(spec: SkillScaffoldSpec) -> ScaffoldSpecRunBundle {
             last_effective_strength: 0.0,
         },
     }
+}
+
+fn holdout_lesson_from_spec(spec: &SkillScaffoldSpec, domain: &str) -> Lesson {
+    LearningInput::new(
+        LearningSource::Script {
+            name: format!("relation-holdout:{}", spec.skill_id),
+        },
+        LearningMaterial::TaskSet(spec.steps.iter().map(holdout_task_from_step).collect()),
+        spec.goal.clone(),
+        crate::core::ap::TeacherMode::TeacherOff,
+        FeedbackPolicy::NoFeedback,
+    )
+    .into_lesson(format!("{domain}-{}-holdout", spec.skill_id))
+}
+
+fn holdout_task_from_step(step: &ScaffoldStep) -> LessonTask {
+    let mut task = LessonTask::new(
+        step.step_id.clone(),
+        MaterialStimulus::Text(step.state_items.join(" | ")),
+    );
+    if let Some(action) = expected_action(step) {
+        task = task.with_expected_action(action);
+    }
+    task
+}
+
+fn expected_action(step: &ScaffoldStep) -> Option<String> {
+    step.action_biases
+        .iter()
+        .max_by(|left, right| left.strength.total_cmp(&right.strength))
+        .map(|bias| bias.action.clone())
 }
 
 impl Default for ScaffoldMetricSummary {
@@ -324,32 +425,6 @@ fn cold_retest_clean(bundle: &ScaffoldSpecRunBundle) -> bool {
         .iter()
         .filter(|phase| phase.phase_id == ScaffoldPhaseId::ColdRetest)
         .all(|phase| phase.teacher_packet_empty())
-}
-
-fn phase_attempt_count(bundle: &ScaffoldSpecRunBundle, phase_id: ScaffoldPhaseId) -> usize {
-    bundle
-        .report
-        .phases
-        .iter()
-        .find(|phase| phase.phase_id == phase_id)
-        .map(|phase| phase.attempts.len())
-        .unwrap_or_default()
-}
-
-fn phase_answers(bundle: &ScaffoldSpecRunBundle, phase_id: ScaffoldPhaseId) -> Vec<String> {
-    bundle
-        .report
-        .phases
-        .iter()
-        .find(|phase| phase.phase_id == phase_id)
-        .map(|phase| {
-            phase
-                .attempts
-                .iter()
-                .map(|attempt| attempt.response.clone())
-                .collect()
-        })
-        .unwrap_or_default()
 }
 
 struct RelationWordAudit<'a> {
@@ -547,6 +622,64 @@ mod tests {
         assert_eq!(audit, RelationWordAuditReport::pass());
     }
 
+    #[test]
+    fn holdout_probe_loads_skill_without_scaffold_retraining() {
+        let train = spec_with_steps(|index| {
+            format!("image::.ap/exports/media/relation/train_{index:03}.svg")
+        });
+        let holdout = spec_with_steps(|index| {
+            format!("image::.ap/exports/media/relation/probe_{index:03}.svg")
+        });
+        let config = test_config("holdout-probe");
+
+        let (report, _) =
+            run_relation_word_training(train, Some(holdout), &config).expect("training");
+        let _ = std::fs::remove_file(&config.skill_path);
+
+        assert!(
+            report
+                .reload_probe
+                .as_ref()
+                .is_some_and(ProbeSummary::passed)
+        );
+        assert!(
+            report
+                .holdout_probe
+                .as_ref()
+                .is_some_and(ProbeSummary::passed)
+        );
+        assert!(
+            report
+                .holdout_audit
+                .as_ref()
+                .is_some_and(|audit| audit.passed)
+        );
+    }
+
+    #[test]
+    fn holdout_audit_failure_blocks_training_when_enabled() {
+        let train = spec_with_steps(|index| {
+            format!("image::.ap/exports/media/relation/train_{index:03}.svg")
+        });
+        let holdout = spec_with_steps(|index| {
+            format!("image::.ap/exports/media/relation/left_probe_{index:03}.svg")
+        });
+        let config = test_config("holdout-audit-fail");
+
+        let (report, bundle) =
+            run_relation_word_training(train, Some(holdout), &config).expect("training");
+
+        assert!(!report.passed());
+        assert!(
+            report
+                .holdout_audit
+                .as_ref()
+                .is_some_and(|audit| !audit.passed)
+        );
+        assert!(bundle.report.phases.is_empty());
+        assert!(!config.skill_path.exists());
+    }
+
     fn spec_with_steps(image: impl Fn(usize) -> String) -> SkillScaffoldSpec {
         let mut spec = SkillScaffoldSpec::new(DEFAULT_RELATION_SKILL_ID);
         spec.phases = phases();
@@ -601,6 +734,7 @@ mod tests {
                 image(index),
                 format!("object::a center=({},10)", 10 + index),
                 format!("object::b center=({},20)", 20 + index),
+                neutral_relation_feature(action).to_owned(),
             ],
             action_biases: vec![StepActionBias::new(action, 1.0)],
             feedback: Some(StepFeedback::Reward),
@@ -611,5 +745,30 @@ mod tests {
 
     fn scenario_tag(index: usize) -> &'static str {
         REQUIRED_SCENARIOS[index % REQUIRED_SCENARIOS.len()]
+    }
+
+    fn neutral_relation_feature(action: &str) -> &'static str {
+        match action {
+            "RelationWordLeft" => "axis::x_delta(a,b)=-60",
+            "RelationWordRight" => "axis::x_delta(a,b)=60",
+            "RelationWordAbove" => "axis::y_delta(a,b)=-60",
+            "RelationWordBelow" => "axis::y_delta(a,b)=60",
+            "RelationWordParallel" => "geometry::slope_delta(a,b)=0",
+            "RelationWordPerpendicular" => "geometry::angle(a,b)=90",
+            _ => "geometry::unknown=0",
+        }
+    }
+
+    fn test_config(name: &str) -> RelationWordTrainingConfig {
+        let root = std::env::temp_dir().join(format!("ap-relation-{name}-{}", std::process::id()));
+        RelationWordTrainingConfig {
+            spec_path: root.join("train.json"),
+            holdout_spec_path: Some(root.join("holdout.json")),
+            bundle_path: root.join("bundle.json"),
+            skill_path: root.join("skill.apbin"),
+            domain: DEFAULT_RELATION_DOMAIN.to_owned(),
+            fail_on_audit: true,
+            reload_probe: true,
+        }
     }
 }

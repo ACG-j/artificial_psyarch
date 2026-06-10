@@ -1,6 +1,6 @@
 use artificial_psyarch::learning::{
-    DEFAULT_RELATION_BUNDLE, DEFAULT_RELATION_DOMAIN, DEFAULT_RELATION_SKILL,
-    DEFAULT_RELATION_SPEC, RelationWordTrainingConfig, read_scaffold_spec,
+    DEFAULT_RELATION_BUNDLE, DEFAULT_RELATION_DOMAIN, DEFAULT_RELATION_HOLDOUT_SPEC,
+    DEFAULT_RELATION_SKILL, DEFAULT_RELATION_SPEC, RelationWordTrainingConfig, read_scaffold_spec,
     run_relation_word_training, write_scaffold_bundle, write_stdout,
 };
 use artificial_psyarch::workspace::{WorkspacePaths, ensure_parent, path_string};
@@ -40,7 +40,8 @@ fn run_training(
     artificial_psyarch::learning::LearningIoError,
 > {
     let spec = read_scaffold_spec(&args.spec)?;
-    run_relation_word_training(spec, &args.training_config())
+    let holdout = args.read_holdout_spec()?;
+    run_relation_word_training(spec, holdout, &args.training_config())
 }
 
 fn print_written_report(report: &str) {
@@ -66,6 +67,7 @@ fn write_report(
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Args {
     spec: String,
+    holdout_spec: Option<String>,
     bundle: String,
     skill: String,
     report: String,
@@ -88,6 +90,7 @@ impl Args {
     fn training_config(&self) -> RelationWordTrainingConfig {
         RelationWordTrainingConfig {
             spec_path: self.spec.clone().into(),
+            holdout_spec_path: self.holdout_spec.clone().map(Into::into),
             bundle_path: self.bundle.clone().into(),
             skill_path: self.skill.clone().into(),
             domain: self.domain.clone(),
@@ -95,11 +98,24 @@ impl Args {
             reload_probe: self.reload_probe,
         }
     }
+
+    fn read_holdout_spec(
+        &self,
+    ) -> Result<
+        Option<artificial_psyarch::learning::SkillScaffoldSpec>,
+        artificial_psyarch::learning::LearningIoError,
+    > {
+        self.holdout_spec
+            .as_ref()
+            .map(read_scaffold_spec)
+            .transpose()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ArgsBuilder {
     spec: String,
+    holdout_spec: Option<String>,
     bundle: String,
     skill: String,
     report: String,
@@ -111,8 +127,10 @@ struct ArgsBuilder {
 impl Default for ArgsBuilder {
     fn default() -> Self {
         let paths = WorkspacePaths::from_env();
+        let holdout = paths.agent_request(DEFAULT_RELATION_HOLDOUT_SPEC);
         Self {
             spec: path_string(&paths.agent_request(DEFAULT_RELATION_SPEC)),
+            holdout_spec: Some(path_string(&holdout)),
             bundle: path_string(&paths.export_bundle(DEFAULT_RELATION_BUNDLE)),
             skill: path_string(&paths.external_skill(DEFAULT_RELATION_SKILL)),
             report: path_string(&paths.report("learning", "relation-word-report.json")),
@@ -127,6 +145,7 @@ impl ArgsBuilder {
     fn finish(self) -> Args {
         Args {
             spec: self.spec,
+            holdout_spec: self.holdout_spec,
             bundle: self.bundle,
             skill: self.skill,
             report: self.report,
@@ -155,18 +174,29 @@ fn flag_setter(flag: &str) -> Result<FlagSetter, ArgError> {
         .ok_or_else(|| ArgError::UnknownFlag(flag.to_owned()))
 }
 
-const FLAG_SETTERS: [(&str, FlagSetter); 7] = [
+const FLAG_SETTERS: [(&str, FlagSetter); 9] = [
     ("--spec", set_spec),
+    ("--holdout-spec", set_holdout_spec),
     ("--bundle", set_bundle),
     ("--skill", set_skill),
     ("--report", set_report),
     ("--domain", set_domain),
     ("--allow-audit-fail", set_allow_audit_fail),
     ("--no-reload-probe", set_no_reload_probe),
+    ("--no-holdout-probe", set_no_holdout_probe),
 ];
 
 fn set_spec(builder: &mut ArgsBuilder, value: Option<String>, flag: &str) -> Result<(), ArgError> {
     builder.spec = required_value(value, flag)?;
+    Ok(())
+}
+
+fn set_holdout_spec(
+    builder: &mut ArgsBuilder,
+    value: Option<String>,
+    flag: &str,
+) -> Result<(), ArgError> {
+    builder.holdout_spec = Some(required_value(value, flag)?);
     Ok(())
 }
 
@@ -222,6 +252,16 @@ fn set_no_reload_probe(
     Ok(())
 }
 
+fn set_no_holdout_probe(
+    builder: &mut ArgsBuilder,
+    value: Option<String>,
+    flag: &str,
+) -> Result<(), ArgError> {
+    reject_value(value, flag)?;
+    builder.holdout_spec = None;
+    Ok(())
+}
+
 fn required_value(value: Option<String>, flag: &str) -> Result<String, ArgError> {
     value.ok_or_else(|| ArgError::MissingValue(flag.to_owned()))
 }
@@ -253,7 +293,7 @@ impl std::fmt::Display for ArgError {
 impl std::error::Error for ArgError {}
 
 fn usage() -> &'static str {
-    "usage: relation_word_report [--spec path] [--bundle path] [--skill path] [--report path|-] [--domain name] [--allow-audit-fail] [--no-reload-probe]"
+    "usage: relation_word_report [--spec path] [--holdout-spec path] [--bundle path] [--skill path] [--report path|-] [--domain name] [--allow-audit-fail] [--no-reload-probe] [--no-holdout-probe]"
 }
 
 #[cfg(test)]

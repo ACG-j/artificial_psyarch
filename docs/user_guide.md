@@ -189,6 +189,7 @@ cargo run --bin relation_word_report
 
 ```text
 .ap/exports/lessons/scaffold-relation-zh-v1-strict.json
+.ap/exports/lessons/scaffold-relation-zh-v1-holdout.json
 ```
 
 默认输出：
@@ -200,6 +201,7 @@ cargo run --bin relation_word_report
 ```
 
 这个入口会先审计课程：每个 step 必须有唯一 `image::` 引用，图片文件名和 state items 不能包含 `left/right/parallel/perp/above/below`、`RelationWord...`、`answer::` 等答案泄漏信号。完整外部 AI 提示词见 `docs/relation_word_training_prompt.md`。
+训练完成后会加载 `.ap/skills/external/skill.relation.spatial_words.zh.v1.apbin`，对 holdout spec 执行纯 TeacherOff probe，不再运行 demonstrate/strong/weak/feedback-only 阶段。这个 `holdout_probe` 才是关系词训练的主要泛化指标。
 
 ### 7. 数学训练报告
 

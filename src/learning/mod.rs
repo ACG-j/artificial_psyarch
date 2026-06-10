@@ -30,10 +30,10 @@ pub use protocol::{
     PlannedLesson, ToolTranslationPlan, ToolTranslationRequest,
 };
 pub use relation_words::{
-    DEFAULT_RELATION_BUNDLE, DEFAULT_RELATION_DOMAIN, DEFAULT_RELATION_SKILL,
-    DEFAULT_RELATION_SKILL_ID, DEFAULT_RELATION_SPEC, RelationWordAuditReport,
-    RelationWordTrainingConfig, RelationWordTrainingReport, audit_relation_word_spec,
-    run_relation_word_training,
+    DEFAULT_RELATION_BUNDLE, DEFAULT_RELATION_DOMAIN, DEFAULT_RELATION_HOLDOUT_SPEC,
+    DEFAULT_RELATION_SKILL, DEFAULT_RELATION_SKILL_ID, DEFAULT_RELATION_SPEC, ProbeSummary,
+    RelationWordAuditReport, RelationWordTrainingConfig, RelationWordTrainingReport,
+    audit_relation_word_spec, run_relation_word_holdout_probe, run_relation_word_training,
 };
 pub use runner::{LessonRunReport, LessonRunner};
 pub use scaffold::{

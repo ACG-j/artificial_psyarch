@@ -15,7 +15,9 @@
 skill_id = skill.relation.spatial_words.zh.v1
 domain = relation_words
 spec_path = .ap/exports/lessons/scaffold-relation-zh-v1-strict.json
+holdout_spec_path = .ap/exports/lessons/scaffold-relation-zh-v1-holdout.json
 media_dir = .ap/exports/media/relation_spatial_zh_strict/
+holdout_media_dir = .ap/exports/media/relation_spatial_zh_holdout/
 bundle_path = .ap/exports/bundles/scaffold-relation-zh-v1-strict-bundle.json
 skill_path = .ap/skills/external/skill.relation.spatial_words.zh.v1.apbin
 report_path = .ap/reports/learning/relation-word-report.json
@@ -38,6 +40,7 @@ shape_shape
 每个 action 至少 3 条
 每个 step 必须恰好引用 1 张图片
 每个 step 必须使用唯一图片
+holdout spec 也必须满足这些要求，并且不能复用训练图片、对象名、坐标或端点。
 
 第一步：生成 SVG 图片
 
@@ -153,20 +156,36 @@ step 示例：
   "notes": []
 }
 
-第三步：运行框架审计和训练
+第三步：生成独立 holdout scaffold spec JSON
+
+保存到：
+.ap/exports/lessons/scaffold-relation-zh-v1-holdout.json
+
+要求：
+holdout spec 使用同一 skill_id 和 action 集合。
+总 steps >= 24。
+每个 action 至少 3 条。
+图片必须放在 holdout_media_dir。
+图片路径不能和训练 spec 重复。
+对象名建议使用 p/q、node_1/node_2、shape_m/shape_n 等，不要复用训练 spec 的 a/b。
+坐标、bbox、端点必须是新组合，但要保留可迁移的数值/几何特征，例如 axis::x_delta(p,q)=-42、geometry::angle(line_m,line_n)=90。
+holdout spec 只作为纯 TeacherOff probe 输入，不能依赖 demonstrate/strong/weak 阶段重新训练。
+
+第四步：运行框架审计、训练和独立 holdout probe
 
 在项目目录执行：
 
 cargo run --bin relation_word_report -- \
   --spec .ap/exports/lessons/scaffold-relation-zh-v1-strict.json \
+  --holdout-spec .ap/exports/lessons/scaffold-relation-zh-v1-holdout.json \
   --bundle .ap/exports/bundles/scaffold-relation-zh-v1-strict-bundle.json \
   --skill .ap/skills/external/skill.relation.spatial_words.zh.v1.apbin \
   --report .ap/reports/learning/relation-word-report.json \
   --domain relation_words
 
-如果框架审计失败，不要修改 AP core。修复 scaffold spec 或图片命名后重跑。
+如果框架审计失败，不要修改 AP core。修复 train/holdout scaffold spec 或图片命名后重跑。
 
-第四步：运行基础检查
+第五步：运行基础检查
 
 cargo fmt --check
 cargo check
@@ -174,11 +193,13 @@ cargo test
 cargo clippy --all-targets --all-features -- -D warnings
 cargo crap
 
-第五步：输出中文最终报告
+第六步：输出中文最终报告
 
 报告必须包含：
 scaffold spec 路径
+holdout spec 路径
 media_dir
+holdout_media_dir
 SVG 数量
 bundle 路径
 skill package 路径
@@ -190,7 +211,9 @@ teacher_off_accuracy
 cold_retest_accuracy
 teacher_off_clean
 cold_retest_clean
-reload_probe accuracy
+reload_same_spec_probe accuracy
+independent_holdout_probe accuracy
+independent_holdout_probe clean
 审计是否通过
 如果失败，列出具体 issue 和修复动作
 
