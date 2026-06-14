@@ -1,10 +1,11 @@
 use artificial_psyarch::ap::{Feedback, TeacherMode};
 use artificial_psyarch::learning::{
-    AgentLearningRequest, ArtifactKind, ArtifactRef, FeedbackPolicy, HoldoutSplit, LearnableAgent,
-    LearningInput, LearningIntent, LearningMaterial, LearningSession, LearningSource, LessonRunner,
-    LessonTask, LlmAdapter, LlmBridge, MaterialStimulus, MediaOutput, PlannedLesson, SkillReport,
-    SkillReportStatus, ToolTranslationRequest, read_learning_request, read_learning_request_text,
-    read_skill_package, write_lesson_bundle, write_skill_package,
+    AgentLearningRequest, ArtifactKind, ArtifactRef, CapabilityLesson, CapabilityProbeRunner,
+    CapabilityProbeSet, FeedbackPolicy, HoldoutSplit, LearnableAgent, LearningInput,
+    LearningIntent, LearningMaterial, LearningSession, LearningSource, LessonRunner, LessonTask,
+    LlmAdapter, LlmBridge, MaterialStimulus, MediaOutput, PlannedLesson, ProbeKind, ProbeLesson,
+    SkillReport, SkillReportStatus, ToolTranslationRequest, read_learning_request,
+    read_learning_request_text, read_skill_package, write_lesson_bundle, write_skill_package,
 };
 use artificial_psyarch::skill_registry::SkillBoundary;
 
@@ -358,6 +359,72 @@ fn external_agent_can_submit_learning_request_as_json_text() {
 
     assert_eq!(response.request_id, "agent-stdio-0");
     assert!(response.lesson.is_trainable());
+}
+
+#[test]
+fn capability_probe_runner_reports_reload_holdout_and_controls() {
+    let train_task = LessonTask::new(
+        "train-left",
+        MaterialStimulus::Text("object::a|axis::x_delta(a,b)=-4".to_owned()),
+    )
+    .with_expected_action("RelationWordLeft");
+    let holdout_task = LessonTask::new(
+        "holdout-left",
+        MaterialStimulus::Text("object::p|axis::x_delta(p,q)=-9".to_owned()),
+    )
+    .with_expected_action("RelationWordLeft");
+    let no_feature_task =
+        LessonTask::new("no-feature", MaterialStimulus::Text("object::p".to_owned()))
+            .with_expected_action("RelationWordLeft");
+    let shuffled_task = LessonTask::new(
+        "shuffled",
+        MaterialStimulus::Text("object::p|axis::x_delta(p,q)=-9".to_owned()),
+    )
+    .with_expected_action("RelationWordRight");
+    let probes = CapabilityProbeSet::default()
+        .teacher_off(ProbeLesson::pass_all(
+            "probe-teacher-off",
+            "relation",
+            vec![train_task.clone()],
+        ))
+        .holdout(ProbeLesson::pass_all(
+            "probe-holdout",
+            "relation",
+            vec![holdout_task],
+        ))
+        .no_feature(ProbeLesson::fail_at_most(
+            "probe-no-feature",
+            "relation",
+            vec![no_feature_task],
+            0.0,
+        ))
+        .shuffled_expected(ProbeLesson::fail_at_most(
+            "probe-shuffled",
+            "relation",
+            vec![shuffled_task],
+            0.0,
+        ));
+    let capability = CapabilityLesson::from_tasks(
+        "skill.relation.left",
+        "relation",
+        "train-relation-left",
+        vec![train_task],
+        probes,
+    );
+
+    let report = CapabilityProbeRunner::new("relation").run(&capability);
+
+    assert!(report.passed());
+    assert_eq!(report.train.accuracy, 1.0);
+    assert_eq!(report.reload.kind, ProbeKind::Reload);
+    assert_eq!(report.reload.accuracy, 1.0);
+    assert!(report.probes.iter().all(|probe| probe.clean));
+    assert!(report.probes.iter().any(|probe| {
+        probe.kind == ProbeKind::NoFeature && probe.accuracy == 0.0 && probe.passed
+    }));
+    assert!(report.probes.iter().any(|probe| {
+        probe.kind == ProbeKind::ShuffledExpected && probe.accuracy == 0.0 && probe.passed
+    }));
 }
 
 fn shape_lesson(id: &str, mode: TeacherMode) -> artificial_psyarch::learning::Lesson {

@@ -1,4 +1,5 @@
 pub mod agent;
+pub mod capability;
 pub mod io;
 pub mod math;
 pub mod math_curriculum;
@@ -12,6 +13,10 @@ pub mod scaffold;
 pub mod session;
 
 pub use agent::{LearnableAgent, LearnedSkillPackage};
+pub use capability::{
+    CapabilityLesson, CapabilityProbeAttempt, CapabilityProbeReport, CapabilityProbeRunner,
+    CapabilityProbeSet, CapabilityProbeSummary, ProbeKind, ProbeLesson,
+};
 pub use io::{
     LearningIoError, read_learning_request, read_learning_request_text, read_scaffold_spec,
     read_scaffold_spec_text, read_skill_package, read_stdin, write_lesson_bundle,
