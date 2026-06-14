@@ -4,6 +4,11 @@ use crate::core::prediction::{BnRecall, ExperienceFrame};
 
 use super::candidate::{CandidateSource, RecallCandidate};
 use crate::core::runtime::memory::MemorySnapshot;
+use crate::core::runtime::memory::online::OnlineAssociationStore;
+use crate::core::runtime::memory::transition::TransitionMemory;
+
+const LEARNED_SIMILARITY_WEIGHT: f32 = 0.42;
+const LEARNED_TRANSITION_WEIGHT: f32 = 0.34;
 
 const TEMPORAL_HALF_LIFE_TICKS: f32 = 24.0;
 const TEMPORAL_FLOOR: f32 = 0.20;
@@ -15,12 +20,24 @@ pub fn score_recalls(
     frames: &[ExperienceFrame],
     snapshots: &[MemorySnapshot],
     candidates: Vec<RecallCandidate>,
+    online: &OnlineAssociationStore,
+    transitions: &TransitionMemory,
     current_tick: u64,
 ) -> Vec<RuntimeRecall> {
     let query = query_keys.iter().cloned().collect::<HashSet<_>>();
     candidates
         .into_iter()
-        .filter_map(|candidate| score_recall(&query, frames, snapshots, candidate, current_tick))
+        .filter_map(|candidate| {
+            score_recall(
+                &query,
+                frames,
+                snapshots,
+                candidate,
+                online,
+                transitions,
+                current_tick,
+            )
+        })
         .collect()
 }
 
@@ -47,6 +64,8 @@ fn score_recall(
     frames: &[ExperienceFrame],
     snapshots: &[MemorySnapshot],
     candidate: RecallCandidate,
+    online: &OnlineAssociationStore,
+    transitions: &TransitionMemory,
     current_tick: u64,
 ) -> Option<RuntimeRecall> {
     let frame = frames.get(candidate.frame_index)?;
@@ -56,8 +75,13 @@ fn score_recall(
         .filter(|key| query.contains(*key))
         .count();
     let overlap_score = matched_keys as f32 / query.len().max(1) as f32;
+    let query_keys = query.iter().cloned().collect::<Vec<_>>();
+    let learned_similarity = online.learned_similarity(&query_keys, &frame.state_keys);
+    let learned_transition = transitions.transition_score(&query_keys, &frame.successor_keys);
     let temporal_factor = temporal_factor(snapshots.get(candidate.frame_index), current_tick);
-    let raw_score = (overlap_score + candidate.source_score).max(0.0);
+    let learned_score = learned_similarity * LEARNED_SIMILARITY_WEIGHT
+        + learned_transition * LEARNED_TRANSITION_WEIGHT;
+    let raw_score = (overlap_score + candidate.source_score + learned_score).max(0.0);
     let score = raw_score * temporal_factor;
     (score > 0.0).then_some(RuntimeRecall {
         bn: BnRecall {
@@ -69,6 +93,8 @@ fn score_recall(
         source_score: candidate.source_score,
         temporal_factor,
         raw_score,
+        learned_similarity,
+        learned_transition,
         normalized_weight: 0.0,
     })
 }
@@ -94,5 +120,7 @@ pub struct RuntimeRecall {
     pub source_score: f32,
     pub temporal_factor: f32,
     pub raw_score: f32,
+    pub learned_similarity: f32,
+    pub learned_transition: f32,
     pub normalized_weight: f32,
 }

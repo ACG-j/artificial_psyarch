@@ -41,6 +41,8 @@ pub struct BnRecallTrace {
     pub source_score: f32,
     pub temporal_factor: f32,
     pub raw_score: f32,
+    pub learned_similarity: f32,
+    pub learned_transition: f32,
 }
 
 impl BnRecallTrace {
@@ -59,6 +61,8 @@ impl BnRecallTrace {
             source_score: recall.source_score,
             temporal_factor: recall.temporal_factor,
             raw_score: recall.raw_score,
+            learned_similarity: recall.learned_similarity,
+            learned_transition: recall.learned_transition,
         }
     }
 }

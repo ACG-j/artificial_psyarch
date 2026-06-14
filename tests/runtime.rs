@@ -360,6 +360,60 @@ fn runtime_cstar_uses_fixed_virtual_energy_budget() {
 }
 
 #[test]
+fn runtime_trace_exposes_online_and_transition_learning_scores() {
+    let mut runtime = APV21Runtime::default();
+    let observation = RuntimeObservation::new("dialogue", "greet", ["intent::hello"]);
+    runtime.train_feedback(observation.clone(), "reply_greeting", Feedback::Reward);
+
+    let trace = runtime.tick(RuntimeTickInput {
+        observation,
+        actions: vec!["reply_greeting".to_owned()],
+        teacher: TeacherSignal::new(TeacherMode::TeacherOff),
+        feedback: None,
+        actual_successor: None,
+    });
+
+    let recall = &trace.prediction.bn_trace.recalls[0];
+    assert!(recall.learned_similarity > 0.0);
+    assert!(recall.learned_transition > 0.0);
+    assert_eq!(
+        trace.prediction.cstar_trace.strongest_key.as_deref(),
+        Some("feedback::Reward")
+    );
+}
+
+#[test]
+fn runtime_negative_feedback_suppresses_punished_action_drive() {
+    let mut runtime = APV21Runtime::default();
+    let observation = RuntimeObservation::new("choice", "same", ["cue::x"]);
+    runtime.train_feedback(observation.clone(), "good", Feedback::Reward);
+    runtime.train_feedback(observation.clone(), "bad", Feedback::Punishment);
+
+    let trace = runtime.tick(RuntimeTickInput {
+        observation,
+        actions: vec!["bad".to_owned(), "good".to_owned()],
+        teacher: TeacherSignal::new(TeacherMode::TeacherOff),
+        feedback: None,
+        actual_successor: None,
+    });
+
+    let good = trace
+        .action_estimates
+        .iter()
+        .find(|estimate| estimate.action == "good")
+        .unwrap();
+    let bad = trace
+        .action_estimates
+        .iter()
+        .find(|estimate| estimate.action == "bad")
+        .unwrap();
+
+    assert!(good.drive > bad.drive);
+    assert!(bad.expected_punishment > 0.0);
+    assert_eq!(trace.selected_action.as_deref(), Some("good"));
+}
+
+#[test]
 fn runtime_trace_log_exports_and_replays_tick_inputs() {
     let mut runtime = APV21Runtime::default();
     let input = RuntimeTickInput {
