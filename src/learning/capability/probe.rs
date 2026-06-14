@@ -32,12 +32,20 @@ impl CapabilityProbeRunner {
     }
 
     pub fn run(&self, capability: &CapabilityLesson) -> CapabilityProbeReport {
-        let runner = LessonRunner::new(&self.domain);
         let mut agent = LearnableAgent::new(&self.domain);
-        let train_report = runner.run_with_agent(&mut agent, &capability.train);
+        self.run_with_agent(&mut agent, capability)
+    }
+
+    pub fn run_with_agent(
+        &self,
+        agent: &mut LearnableAgent,
+        capability: &CapabilityLesson,
+    ) -> CapabilityProbeReport {
+        let runner = LessonRunner::new(&self.domain);
+        let train_report = runner.run_with_agent(agent, &capability.train);
         let package = agent.export_skill_package(&capability.skill_id, &capability.train.lesson_id);
         let reload = self.reload_summary(&runner, package, &capability.train);
-        let probes = self.run_probe_set(&runner, &mut agent, capability);
+        let probes = self.run_probe_set(&runner, agent, capability);
 
         CapabilityProbeReport {
             skill_id: capability.skill_id.clone(),

@@ -15,7 +15,9 @@ pub mod session;
 pub use agent::{LearnableAgent, LearnedSkillPackage};
 pub use capability::{
     CapabilityLesson, CapabilityProbeAttempt, CapabilityProbeReport, CapabilityProbeRunner,
-    CapabilityProbeSet, CapabilityProbeSummary, ProbeKind, ProbeLesson,
+    CapabilityProbeSet, CapabilityProbeSummary, GlImportError, GlPackageAudit, GlPackageImport,
+    GlPackageMetadata, ProbeKind, ProbeLesson, import_gl_package_path, import_gl_package_text,
+    import_gl_package_value,
 };
 pub use io::{
     LearningIoError, read_learning_request, read_learning_request_text, read_scaffold_spec,

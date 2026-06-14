@@ -1,7 +1,8 @@
 use artificial_psyarch::learning::{
-    LearnableAgent, LessonRunner, LlmBridge, PlannedLesson, ScaffoldSpecRunner,
-    read_learning_request_text, read_scaffold_spec_text, read_skill_package, read_stdin,
-    write_lesson_bundle, write_scaffold_bundle, write_skill_package, write_stdout,
+    CapabilityProbeRunner, GlPackageImport, LearnableAgent, LessonRunner, LlmBridge, PlannedLesson,
+    ScaffoldSpecRunner, import_gl_package_text, read_learning_request_text,
+    read_scaffold_spec_text, read_skill_package, read_stdin, write_lesson_bundle,
+    write_scaffold_bundle, write_skill_package, write_stdout,
 };
 use artificial_psyarch::workspace::{WorkspacePaths, path_string};
 
@@ -128,6 +129,20 @@ impl LearnArgs {
         ))
     }
 
+    fn run_gl_package_input(
+        &self,
+        agent: &mut LearnableAgent,
+        text: &str,
+    ) -> Result<LearnOutput, artificial_psyarch::learning::LearningIoError> {
+        let imported = import_gl_package_text(text).map_err(std::io::Error::other)?;
+        let runner = CapabilityProbeRunner::new(imported.capability.domain.clone());
+        let report = runner.run_with_agent(agent, &imported.capability);
+        Ok(LearnOutput::GlPackage(Box::new(GlPackageBundle {
+            imported,
+            report,
+        })))
+    }
+
     fn write_outputs(
         &self,
         agent: &LearnableAgent,
@@ -207,6 +222,7 @@ enum InputKind {
     #[default]
     Request,
     Scaffold,
+    GlPackage,
 }
 
 impl InputKind {
@@ -214,6 +230,7 @@ impl InputKind {
         match value.as_str() {
             "request" => Ok(Self::Request),
             "scaffold" => Ok(Self::Scaffold),
+            "gl-package" => Ok(Self::GlPackage),
             _ => Err(LearnArgError::InvalidValue("--input-kind", value)),
         }
     }
@@ -227,6 +244,7 @@ impl InputKind {
         match self {
             Self::Request => args.run_request_input(agent, text),
             Self::Scaffold => args.run_scaffold_input(agent, text),
+            Self::GlPackage => args.run_gl_package_input(agent, text),
         }
     }
 }
@@ -357,7 +375,7 @@ impl std::fmt::Display for LearnArgError {
 impl std::error::Error for LearnArgError {}
 
 fn usage() -> &'static str {
-    "usage: ap_learn --input request.json|- [--input-kind request|scaffold] [--output bundle.json|-] [--domain name] [--agent-in skill.json|skill.apbin] [--agent-out skill.json|skill.apbin] [--mode learn|probe]"
+    "usage: ap_learn --input request.json|- [--input-kind request|scaffold|gl-package] [--output bundle.json|-] [--domain name] [--agent-in skill.json|skill.apbin] [--agent-out skill.json|skill.apbin] [--mode learn|probe]"
 }
 
 impl LearnArgError {
@@ -423,10 +441,17 @@ struct LearnBundle {
 }
 
 #[derive(serde::Serialize)]
+struct GlPackageBundle {
+    imported: GlPackageImport,
+    report: artificial_psyarch::learning::CapabilityProbeReport,
+}
+
+#[derive(serde::Serialize)]
 #[serde(tag = "kind", content = "data")]
 enum LearnOutput {
     Lesson(LearnBundle),
     Scaffold(artificial_psyarch::learning::ScaffoldSpecRunBundle),
+    GlPackage(Box<GlPackageBundle>),
 }
 
 impl LearnOutput {
@@ -434,6 +459,7 @@ impl LearnOutput {
         match self {
             Self::Lesson(bundle) => &bundle.response.lesson.lesson_id,
             Self::Scaffold(bundle) => &bundle.spec.skill_id,
+            Self::GlPackage(bundle) => &bundle.imported.capability.train.lesson_id,
         }
     }
 
@@ -442,6 +468,7 @@ impl LearnOutput {
             (STDIO_PATH, output) => write_stdout(output),
             (_, Self::Lesson(bundle)) => write_lesson_bundle(path, bundle),
             (_, Self::Scaffold(bundle)) => write_scaffold_bundle(path, bundle),
+            (_, Self::GlPackage(bundle)) => write_lesson_bundle(path, bundle),
         }
     }
 }

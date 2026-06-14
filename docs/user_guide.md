@@ -179,6 +179,19 @@ TUI 中也可以输入：
 
 scaffold 报告会记录每个 phase 的 teacher packet、teacher-off/cold-retest accuracy 和 mastery 退火状态。
 
+导入上游 GL skill package：
+
+```bash
+cargo run --bin ap_learn -- \
+  --input path/to/gl_package.json \
+  --input-kind gl-package \
+  --domain gl \
+  --output .ap/exports/bundles/gl-package-import.json \
+  --agent-out .ap/skills/external/gl-package-current.apbin
+```
+
+`gl-package` 会从 package JSON 中提取通用 evidence/features，转换成 AP capability lesson，训练后自动跑 reload、teacher-off、holdout、no-feature、shuffled-expected probe。导入前会拒绝 `student_side_llm`、`answer_table_lookup`、`regex_answer_route`、`full_sentence_macro`、`hidden_solver` 等泄漏风险标记。
+
 严格视觉关系词训练建议使用专门入口：
 
 ```bash

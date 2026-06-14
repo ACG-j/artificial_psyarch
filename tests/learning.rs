@@ -4,10 +4,12 @@ use artificial_psyarch::learning::{
     CapabilityProbeSet, FeedbackPolicy, HoldoutSplit, LearnableAgent, LearningInput,
     LearningIntent, LearningMaterial, LearningSession, LearningSource, LessonRunner, LessonTask,
     LlmAdapter, LlmBridge, MaterialStimulus, MediaOutput, PlannedLesson, ProbeKind, ProbeLesson,
-    SkillReport, SkillReportStatus, ToolTranslationRequest, read_learning_request,
-    read_learning_request_text, read_skill_package, write_lesson_bundle, write_skill_package,
+    SkillReport, SkillReportStatus, ToolTranslationRequest, import_gl_package_path,
+    import_gl_package_text, read_learning_request, read_learning_request_text, read_skill_package,
+    write_lesson_bundle, write_skill_package,
 };
 use artificial_psyarch::skill_registry::SkillBoundary;
+use std::process::Command;
 
 #[test]
 fn learning_input_from_llm_can_be_converted_to_trainable_lesson() {
@@ -427,6 +429,81 @@ fn capability_probe_runner_reports_reload_holdout_and_controls() {
     }));
 }
 
+#[test]
+fn gl_package_importer_converts_stage_results_to_capability_lesson() {
+    let imported = import_gl_package_text(gl_package_json()).unwrap();
+    let report =
+        CapabilityProbeRunner::new(imported.capability.domain.clone()).run(&imported.capability);
+
+    assert_eq!(imported.metadata.artifact_id, "gl_demo_package");
+    assert_eq!(imported.metadata.entry_count, 1);
+    assert!(imported.audit.no_leakage);
+    assert!(report.passed());
+    assert_eq!(report.reload.accuracy, 1.0);
+}
+
+#[test]
+fn gl_package_importer_rejects_student_side_solver_flags() {
+    let json = r#"{
+      "artifact_id":"gl_leaky_package",
+      "package_schema":"gl_learning_experiment_package/leaky_v1",
+      "boundary":{"student_side_llm":true},
+      "stage_results":[{"stage":1,"verdict":"pass","observed":{"state_labels":["state::x"]}}]
+    }"#;
+
+    let error = import_gl_package_text(json).unwrap_err();
+
+    assert!(error.to_string().contains("student_side_llm"));
+}
+
+#[test]
+fn gl_package_importer_reads_upstream_sample_when_available() {
+    let path = "/tmp/ap-gl/GL_TaskBuilder/experiments/gl_apv22_stage0_6_learning_ladder/gl_apv22_stage0_6_learning_ladder_package.json";
+    if !std::path::Path::new(path).exists() {
+        return;
+    }
+
+    let imported = import_gl_package_path(path).unwrap();
+
+    assert!(imported.metadata.entry_count > 0);
+    assert!(imported.audit.no_leakage);
+    assert_eq!(
+        imported.capability.train.task_count(),
+        imported.metadata.entry_count
+    );
+}
+
+#[test]
+fn ap_learn_imports_gl_package_from_cli() {
+    let base = format!("target/ap-learn-gl-{}", std::process::id());
+    let input = format!("{base}.json");
+    let output = format!("{base}-bundle.json");
+    let skill = format!("{base}.apbin");
+    std::fs::write(&input, gl_package_json()).unwrap();
+
+    let status = Command::new(env!("CARGO_BIN_EXE_ap_learn"))
+        .args([
+            "--input",
+            &input,
+            "--input-kind",
+            "gl-package",
+            "--output",
+            &output,
+            "--agent-out",
+            &skill,
+            "--domain",
+            "gl_cli",
+        ])
+        .status()
+        .unwrap();
+
+    assert!(status.success());
+    assert!(std::fs::metadata(&output).unwrap().is_file());
+    assert!(std::fs::metadata(&skill).unwrap().is_file());
+    let saved = read_skill_package(&skill).unwrap();
+    assert!(!saved.memory_events.is_empty());
+}
+
 fn shape_lesson(id: &str, mode: TeacherMode) -> artificial_psyarch::learning::Lesson {
     LearningInput::new(
         LearningSource::User,
@@ -439,6 +516,23 @@ fn shape_lesson(id: &str, mode: TeacherMode) -> artificial_psyarch::learning::Le
         feedback_policy_for_mode(mode),
     )
     .into_lesson(id)
+}
+
+fn gl_package_json() -> &'static str {
+    r#"{
+      "artifact_id":"gl_demo_package",
+      "package_schema":"gl_learning_experiment_package/demo_v1",
+      "boundary":{"student_side_llm":false,"answer_table_lookup":false,"regex_answer_route":false,"full_sentence_macro":false,"hidden_solver":false},
+      "stage_results":[{
+        "stage":1,
+        "verdict":"pass",
+        "teacher_off":{"top_family":"reply_family::ack_latest_focus","rows":[{
+          "reply_families":["reply_family::ack_latest_focus"],
+          "state_labels":["state::latest_input_dominates"],
+          "cue_labels":["cue::current_focus_key_book"]
+        }]}
+      }]
+    }"#
 }
 
 fn feedback_policy_for_mode(mode: TeacherMode) -> FeedbackPolicy {
